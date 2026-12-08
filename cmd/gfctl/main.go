@@ -37,6 +37,8 @@ Commands (options may come before or after the arguments):
       --from now-1h --to now         time range: now, now-15m/-6h/-7d, epoch ms or RFC 3339
       --max-rows 200                 rows printed per table (0: no limit)
       --format tsv|json|raw          default tsv; raw is Grafana's response
+      Data source remarks print as "# <refId> warning: …"; a warning about incomplete results
+      means the numbers are partial: run again or narrow the range.
       --out file.csv                 write every row to CSV (no --max-rows limit) and print only
                                      the file name, row count and 5 sample rows. Use it for big
                                      results, to keep them out of an agent's context.

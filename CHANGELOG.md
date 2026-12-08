@@ -21,4 +21,6 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ### Bug fixes
 
+- Data source notices (such as "incomplete results") are shown: `# <refId> warning: …` in TSV
+  and the CSV summary, `notices` in JSON. They were dropped before, so partial results looked complete.
 - Column names no longer repeat the series labels when the data source already puts them in the display name (Prometheus).

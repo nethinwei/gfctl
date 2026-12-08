@@ -297,3 +297,27 @@ func TestDisplayNameIsNotRepeated(t *testing.T) {
 		t.Fatalf("column: %q", got)
 	}
 }
+
+func TestNoticesAreShown(t *testing.T) {
+	body := `{"results":{"A":{"frames":[{"schema":{"meta":{"notices":[
+	  {"severity":"warning","text":"SLS returned incomplete results (progress: Incomplete)."}]},
+	  "fields":[{"name":"n","type":"number"}]},"data":{"values":[[42]]}}]}}}`
+	res, err := decodeDS([]byte(body), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sb strings.Builder
+	writeTSV(&sb, res)
+	if !strings.Contains(sb.String(), "# A warning: SLS returned incomplete results (progress: Incomplete).\n") {
+		t.Fatalf("TSV:\n%s", sb.String())
+	}
+	b, _ := json.Marshal(res)
+	if !strings.Contains(string(b), `"notices":["warning: SLS returned incomplete results`) {
+		t.Fatalf("JSON: %s", b)
+	}
+	sb.Reset()
+	writeCSVSummary(&sb, res, []string{"x.csv"})
+	if !strings.Contains(sb.String(), "# A warning:") {
+		t.Fatalf("CSV summary:\n%s", sb.String())
+	}
+}

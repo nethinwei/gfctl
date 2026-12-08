@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -24,7 +25,14 @@ type dsResponse struct {
 
 type frame struct {
 	Schema struct {
-		Name   string `json:"name"`
+		Name string `json:"name"`
+		// Meta.Notices are the data source's remarks on the result, such as "incomplete results".
+		Meta struct {
+			Notices []struct {
+				Severity string `json:"severity"`
+				Text     string `json:"text"`
+			} `json:"notices"`
+		} `json:"meta"`
 		Fields []struct {
 			Name   string            `json:"name"`
 			Type   string            `json:"type"`
@@ -47,6 +55,9 @@ type table struct {
 	Rows      [][]any  `json:"rows"`
 	TotalRows int      `json:"totalRows"`
 	Truncated bool     `json:"truncated,omitempty"`
+	// Notices are "severity: text" remarks of the data source; a warning can mean the rows are not
+	// the whole answer (for example SLS "incomplete results").
+	Notices []string `json:"notices,omitempty"`
 }
 
 type queryResult struct {
@@ -81,6 +92,9 @@ func decodeDS(body []byte, maxRows int) (*queryResult, error) {
 
 func toTable(refID string, f frame, maxRows int) table {
 	t := table{RefID: refID, Name: f.Schema.Name}
+	for _, n := range f.Schema.Meta.Notices {
+		t.Notices = append(t.Notices, cmp.Or(n.Severity, "info")+": "+n.Text)
+	}
 	isTime := make([]bool, len(f.Schema.Fields))
 	for i, fd := range f.Schema.Fields {
 		// The data source's display name already says which series it is (Prometheus puts the
@@ -150,6 +164,13 @@ func formatTime(v any) any {
 	return time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05.000Z")
 }
 
+// writeNotices prints the data source's remarks on a table, e.g. "# A warning: incomplete results".
+func writeNotices(w io.Writer, t table) {
+	for _, n := range t.Notices {
+		fmt.Fprintf(w, "# %s %s\n", t.RefID, tsvEscaper.Replace(n))
+	}
+}
+
 // writeErrors prints the failed queries in refId order.
 func writeErrors(w io.Writer, res *queryResult) {
 	ids := make([]string, 0, len(res.Errors))
@@ -192,6 +213,7 @@ func writeTSV(w io.Writer, res *queryResult) {
 			head += fmt.Sprintf(", showing the first %d; see --max-rows", len(t.Rows))
 		}
 		fmt.Fprintln(w, head+")")
+		writeNotices(w, t)
 		writeRows(w, t.Columns, t.Rows)
 	}
 }
@@ -203,8 +225,11 @@ func writeCSVSummary(w io.Writer, res *queryResult, paths []string) {
 		fmt.Fprintln(w, "# no data, no file written")
 		return
 	}
-	for i, t := range res.Tables {
-		fmt.Fprintf(w, "# %s -> %s (%d rows, %d columns)\n", t.RefID, paths[i], t.TotalRows, len(t.Columns))
+	// writeCSVFiles returns one path per table, in table order.
+	for i, path := range paths[:min(len(paths), len(res.Tables))] {
+		t := res.Tables[i]
+		fmt.Fprintf(w, "# %s -> %s (%d rows, %d columns)\n", t.RefID, path, t.TotalRows, len(t.Columns))
+		writeNotices(w, t)
 		writeRows(w, t.Columns, t.Rows[:min(len(t.Rows), 5)])
 	}
 }

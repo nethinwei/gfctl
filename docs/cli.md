@@ -53,6 +53,10 @@ gfctl fills `refId` (A, B, …), `datasource` and an `intervalMs` that fits the 
 | `--format`       | `tsv`           | `tsv`, `json` (rows and columns) or `raw` (Grafana's response)                     |
 | `--out file.csv` |                 | Writes every row to CSV and prints only the file name, row count and 5 sample rows |
 
+Remarks of the data source on a table print as `# <refId> warning: …` (or `info:`), and as
+`notices` in JSON. A warning about incomplete results (for example from a heavy SLS query) means
+the rows are partial: run the query again or narrow the time range.
+
 Use `--out` for large results, so that they stay out of an agent's context. With several result
 tables, each goes to its own file (`file-A-1.csv`, `file-B-2.csv`).
 

@@ -40,6 +40,9 @@ gfctl query <ds-uid> '<query JSON or array>' --from now-6h --to now
   sample rows are printed; then read just the part of the file you need (`head`, `grep`, a short
   script) instead of loading it all.
 - Lines starting with `# <refId> error:` are failed queries; the others still have results.
+- Lines like `# <refId> warning: …` are the data source's remarks on that table (`notices` in JSON).
+  A warning about incomplete or partial results means the rows are not the whole answer: run the
+  query again, or narrow the time range, before reporting any number from it.
 
 ## Other API calls
 
