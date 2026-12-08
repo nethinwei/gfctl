@@ -30,10 +30,23 @@ description: Query and operate Grafana from the command line as the signed-in us
 ## Query
 
 ```sh
-gfctl query <ds-uid> '<query JSON or array>' --from now-6h --to now
+gfctl query <ds-uid> -q '<query text>' [-p key=value ...] --from now-6h --to now
 ```
 
-- refId, datasource and the interval are filled in. Several queries go in one JSON array.
+- `-q` takes the query text in the data source's own language (PromQL, SQL, LogQL, TraceQL, SLS
+  …). gfctl puts it in the right field for Prometheus, Loki, Tempo, Elasticsearch, MySQL,
+  PostgreSQL, MSSQL and SLS (SQL types also get `format=table`). For another type it says so:
+  add `--query-field <name>`, the field that holds the text in that data source's panel targets.
+- `-p key=value` sets any other field of the query, and may repeat:
+  `-p logstore=app-log -p maxLines=1000`, `-p format=time_series`, `-p limit=20`.
+  A value that is valid JSON is taken as JSON: numbers, `true`, objects and arrays. For a nested
+  field give the whole top-level field as JSON: `-p 'filters=[{"tag":"service.name"}]'`.
+  To keep a number as a string, quote it as JSON: `-p 'id="123"'`.
+- Shell quoting: wrap the text in single quotes; when it contains single quotes (SQL strings),
+  write it to a file and pass `-q @file.sql`. `-q -` reads it from stdin.
+- Anything `-q`/`-p` cannot say, or several queries at once: pass the whole query as JSON instead
+  of `-q`: `gfctl query <ds-uid> '<query JSON or array>'` (`@file` and `-` work too).
+- refId, datasource and the interval are filled in.
 - Output is TSV, at most `--max-rows` (200) rows per table; a header line tells the total and
   whether rows were left out. `--format json` gives rows and columns as JSON.
 - Results that may be large: use `--out /tmp/<name>.csv`. Only the file name, row count and five

@@ -80,6 +80,11 @@ func (f *fakeGrafana) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
+	if r.URL.Path == "/api/frontend/settings" {
+		fmt.Fprint(w, `{"datasources":{"Hologres":{"uid":"pg","type":"grafana-postgresql-datasource"},
+			"Custom":{"uid":"cu","type":"acme-datasource"},"-- Grafana --":{"uid":"grafana","meta":{"builtIn":true}}}}`)
+		return
+	}
 	if r.URL.Path == "/api/ds/query" {
 		fmt.Fprint(w, framesBody)
 		return
@@ -157,7 +162,11 @@ func clientAt(path string) (*Client, error) {
 func TestBuildDSQuery(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	queries := `[{"expr":"up"},{"refId":"X","expr":"up","intervalMs":5}]`
-	b, err := buildDSQuery("U1", []byte(queries), "now-6h", "now", now)
+	qs, err := decodeQueries([]byte(queries))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := buildDSQuery("U1", qs, "now-6h", "now", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +185,7 @@ func TestBuildDSQuery(t *testing.T) {
 	if got.From != "now-6h" || got.To != "now" {
 		t.Fatalf("from/to go to Grafana unchanged: %v", got)
 	}
-	if _, err := buildDSQuery("U1", []byte(`{bad`), "now-1h", "now", now); err == nil {
+	if _, err := decodeQueries([]byte(`{bad`)); err == nil {
 		t.Fatal("invalid JSON must fail")
 	}
 }
@@ -319,5 +328,57 @@ func TestNoticesAreShown(t *testing.T) {
 	writeCSVSummary(&sb, res, []string{"x.csv"})
 	if !strings.Contains(sb.String(), "# A warning:") {
 		t.Fatalf("CSV summary:\n%s", sb.String())
+	}
+}
+
+func TestParams(t *testing.T) {
+	p := params{}
+	for _, s := range []string{"logstore=app-log", "maxLines=1000", "rawQuery=true", "id=\"123\"",
+		`filters=[{"tag":"service.name"}]`, "where=a=b", "empty="} {
+		if err := p.Set(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := json.Marshal(p)
+	want := `{"empty":"","filters":[{"tag":"service.name"}],"id":"123","logstore":"app-log",` +
+		`"maxLines":1000,"rawQuery":true,"where":"a=b"}`
+	if string(got) != want {
+		t.Fatalf("got %s", got)
+	}
+	if err := p.Set("novalue"); err == nil {
+		t.Fatal("a param without = must fail")
+	}
+}
+
+func TestTextQuery(t *testing.T) {
+	f := newFake(t)
+	c := newClient(f.session(f.access, time.Now().Add(time.Hour)), filepath.Join(t.TempDir(), "s.json"), "")
+	q, err := textQuery(c, "pg", "select 1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q["rawSql"] != "select 1" || q["format"] != "table" || q["rawQuery"] != true {
+		t.Fatalf("SQL query: %v", q)
+	}
+	if _, err := textQuery(c, "cu", "x", ""); err == nil || !strings.Contains(err.Error(), "--query-field") {
+		t.Fatalf("unknown type must ask for --query-field: %v", err)
+	}
+	if q, err = textQuery(c, "cu", "x", "search"); err != nil || len(q) != 1 || q["search"] != "x" {
+		t.Fatalf("--query-field: %v %v", q, err)
+	}
+	if _, err := textQuery(c, "nope", "x", ""); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("unknown uid: %v", err)
+	}
+}
+
+func TestQueryArgs(t *testing.T) {
+	o, err := parseQueryArgs([]string{"U", "-q", "up", "-p", "a=1", "--from", "now-6h"})
+	if err != nil || o.uid != "U" || o.text != "up" || o.params["a"] != json.Number("1") {
+		t.Fatalf("%+v %v", o, err)
+	}
+	for _, args := range [][]string{{"U", "-q", "up", "extra"}, {"U"}, {"U", "{}", "--query-field", "x"}} {
+		if _, err := parseQueryArgs(args); err == nil {
+			t.Fatalf("%v must fail", args)
+		}
 	}
 }

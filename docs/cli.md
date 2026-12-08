@@ -34,7 +34,7 @@ out on the plugin's **Devices** page.
 | ---------------------------------------- | ------------------------------------------------ |
 | `gfctl whoami`                           | Current user, organizations and roles            |
 | `gfctl ds [--org N]`                     | Data sources you can use: uid, type, name        |
-| `gfctl query <ds-uid> <query> [options]` | Runs queries like Explore (`POST /api/ds/query`) |
+| `gfctl query <ds-uid> -q <text> [options]` | Runs queries like Explore (`POST /api/ds/query`) |
 | `gfctl api <METHOD> <path> [body]`       | Any Grafana API call; prints the response        |
 | `gfctl logout`                           | Signs out                                        |
 
@@ -43,8 +43,19 @@ Options may come before or after the arguments.
 
 ### query
 
-`<query>` is a JSON object or an array of them; `-` reads standard input, `@file` reads a file.
-gfctl fills `refId` (A, B, …), `datasource` and an `intervalMs` that fits the time range.
+A query is given as text or as JSON:
+
+- `gfctl query <ds-uid> -q <text> [-p key=value ...]`: `-q` is the query in the data source's own
+  language. gfctl puts it in the field the data source type takes it in: `expr` (Prometheus, Loki),
+  `rawSql` (MySQL, PostgreSQL, MSSQL; with `format=table`, `rawQuery=true`, `editorMode=code`),
+  `query` (Tempo with `queryType=traceql`, Elasticsearch, SLS). For other types,
+  `--query-field <name>` names the field. `-p` sets any other field and may repeat; a value that is
+  valid JSON is taken as JSON (`-p limit=20`, `-p 'filters=[…]'`), anything else as a string.
+- `gfctl query <ds-uid> <query>`: `<query>` is the whole query as a JSON object, or an array of
+  them for several queries at once.
+
+For both, `-` reads standard input and `@file` reads a file. gfctl fills `refId` (A, B, …),
+`datasource` and an `intervalMs` that fits the time range.
 
 | Option           | Default         |                                                                                    |
 | ---------------- | --------------- | ---------------------------------------------------------------------------------- |
@@ -64,11 +75,11 @@ Query fields depend on the data source. The `targets` of a dashboard panel show 
 (`gfctl api GET /api/dashboards/uid/<uid>`). Examples:
 
 ```sh
-gfctl query <prometheus-uid> '{"expr":"sum(rate(http_requests_total[5m]))","range":true}' --from now-6h
-gfctl query <loki-uid> '{"expr":"{job=\"api\"} |= \"error\"","queryType":"range"}'
-gfctl query <tempo-uid> '{"queryType":"traceql","query":"{ resource.service.name = \"api\" }","limit":20}'
-gfctl query <mysql-uid> '{"rawSql":"select now()","format":"table"}'
-gfctl query <postgres-uid> '{"rawSql":"select now()","format":"table","rawQuery":true}'
+gfctl query <prometheus-uid> -q 'sum(rate(http_requests_total[5m]))' --from now-6h
+gfctl query <loki-uid> -q '{job="api"} |= "error"' -p queryType=range
+gfctl query <tempo-uid> -q '{ resource.service.name = "api" }' -p limit=20
+gfctl query <mysql-uid> -q @report.sql --out report.csv
+gfctl query <prometheus-uid> '{"expr":"up","range":true}'   # the same query as JSON
 ```
 
 ### api

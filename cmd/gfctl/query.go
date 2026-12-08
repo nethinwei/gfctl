@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"strconv"
@@ -14,30 +15,43 @@ import (
 
 type queryOptions struct {
 	uid, query, org, from, to, format, out string
-	maxRows                                int
+	// text is the query text of -q; queryField the field it goes in.
+	text, queryField string
+	params           params
+	maxRows          int
 }
 
 func parseQueryArgs(args []string) (*queryOptions, error) {
-	o := &queryOptions{}
+	o := &queryOptions{params: params{}}
 	fs := flag.NewFlagSet("query", flag.ContinueOnError)
+	fs.StringVar(&o.text, "q", "", "query text, put in the field the data source type takes it in")
+	fs.StringVar(&o.queryField, "query-field", "", "the query field that -q goes in")
+	fs.Var(o.params, "p", "query field key=value, may repeat")
 	fs.StringVar(&o.org, "org", "", "organization ID")
 	fs.StringVar(&o.from, "from", "now-1h", "start of the time range")
 	fs.StringVar(&o.to, "to", "now", "end of the time range")
 	fs.IntVar(&o.maxRows, "max-rows", 200, "rows printed per table")
 	fs.StringVar(&o.format, "format", "tsv", "tsv|json|raw")
 	fs.StringVar(&o.out, "out", "", "write every row to this CSV file")
+	fs.StringVar(&o.text, "query", "", "same as -q")
 	pos, err := parse(fs, args)
 	switch {
 	case err != nil:
 		return nil, err
-	case len(pos) != 2:
-		return nil, errors.New("usage: gfctl query <ds-uid> <query JSON | - | @file> [options]")
+	case o.text == "" && len(pos) != 2, o.text != "" && len(pos) != 1:
+		return nil, errors.New("usage: gfctl query <ds-uid> <query JSON | - | @file> [options], " +
+			"or gfctl query <ds-uid> -q <query text | - | @file> [-p key=value ...] [options]")
+	case o.queryField != "" && o.text == "":
+		return nil, errors.New("--query-field goes with -q")
 	case o.format != "tsv" && o.format != "json" && o.format != "raw":
 		return nil, errors.New("--format must be tsv, json or raw")
 	case o.out != "" && o.format == "raw":
 		return nil, errors.New("--out does not go with --format raw")
 	}
-	o.uid, o.query = pos[0], pos[1]
+	o.uid = pos[0]
+	if len(pos) == 2 {
+		o.query = pos[1]
+	}
 	return o, nil
 }
 
@@ -46,15 +60,15 @@ func cmdQuery(args []string) error {
 	if err != nil {
 		return err
 	}
-	raw, err := readArg(o.query)
-	if err != nil {
-		return err
-	}
-	body, err := buildDSQuery(o.uid, raw, o.from, o.to, time.Now())
-	if err != nil {
-		return err
-	}
 	c, err := client(o.org)
+	if err != nil {
+		return err
+	}
+	queries, err := o.queries(c)
+	if err != nil {
+		return err
+	}
+	body, err := buildDSQuery(o.uid, queries, o.from, o.to, time.Now())
 	if err != nil {
 		return err
 	}
@@ -72,6 +86,33 @@ func cmdQuery(args []string) error {
 		return nil
 	}
 	return printQueryResult(o, status, resp)
+}
+
+// queries reads the query JSON, or makes a query of the -q text; -p fields go in every query.
+func (o *queryOptions) queries(c *Client) ([]map[string]any, error) {
+	arg := o.query
+	if o.text != "" {
+		arg = o.text
+	}
+	raw, err := readArg(arg)
+	if err != nil {
+		return nil, err
+	}
+	var queries []map[string]any
+	if o.text == "" {
+		queries, err = decodeQueries(raw)
+	} else {
+		var q map[string]any
+		q, err = textQuery(c, o.uid, strings.TrimSpace(string(raw)), o.queryField)
+		queries = []map[string]any{q}
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, q := range queries {
+		maps.Copy(q, o.params)
+	}
+	return queries, nil
 }
 
 // printQueryResult prints the tables as TSV or JSON, or writes them to CSV files with --out.
@@ -115,11 +156,7 @@ const defaultMaxDataPoints = 1000
 
 // buildDSQuery makes the body of /api/ds/query: it fills refId, datasource and an intervalMs that
 // fits the time range. Without intervalMs, Prometheus steps by one second and long ranges fail.
-func buildDSQuery(uid string, raw []byte, from, to string, now time.Time) ([]byte, error) {
-	queries, err := decodeQueries(raw)
-	if err != nil {
-		return nil, err
-	}
+func buildDSQuery(uid string, queries []map[string]any, from, to string, now time.Time) ([]byte, error) {
 	rangeMs := rangeMillis(from, to, now)
 	for i, q := range queries {
 		setDefault(q, "refId", string(rune('A'+i%26)))

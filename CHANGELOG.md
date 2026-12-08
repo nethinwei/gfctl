@@ -2,6 +2,14 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Features
+
+- `gfctl query -q <text>`: the query in the data source's own language, without JSON. gfctl puts it
+  in the right field by data source type (`--query-field` for other types); `-p key=value` sets
+  other query fields.
+
 ## 0.1.0 (2026-12-08)
 
 ### Features

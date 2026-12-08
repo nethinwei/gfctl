@@ -30,10 +30,17 @@ Log in (once per machine; the login renews itself while it is used):
 Commands (options may come before or after the arguments):
   gfctl whoami                       the current user, organizations and roles
   gfctl ds [--org N]                 data sources: uid, type, name
-  gfctl query <ds-uid> <query> [options]
+  gfctl query <ds-uid> -q <text> [-p key=value ...] [options]
+  gfctl query <ds-uid> <query JSON> [options]
       Runs queries like Explore does (POST /api/ds/query).
-      <query>  a JSON object or array; "-" reads stdin, "@file" reads a file.
-               refId defaults to A, B, …; datasource is set to <ds-uid>.
+      -q <text>  the query text (PromQL, SQL, LogQL, TraceQL, …); gfctl puts it in the field that
+                 the data source type takes it in (expr, rawSql, query). For other types add
+                 --query-field <name>.
+      -p k=v     another field of the query, e.g. -p format=table; may repeat. A value that is
+                 valid JSON is taken as JSON (-p limit=20, -p 'filters=[…]'), else as a string.
+      <query>    the whole query as a JSON object or array, for anything -q and -p cannot say.
+      Text and JSON: "-" reads stdin, "@file" reads a file. refId defaults to A, B, …;
+      datasource is set to <ds-uid>.
       --from now-1h --to now         time range: now, now-15m/-6h/-7d, epoch ms or RFC 3339
       --max-rows 200                 rows printed per table (0: no limit)
       --format tsv|json|raw          default tsv; raw is Grafana's response
@@ -52,13 +59,13 @@ Agent skill (teaches an AI agent to use gfctl):
 Common options:
   --org N        organization ID (header X-Grafana-Org-Id); default: the user's current one
 
-Query fields by data source (the targets of a dashboard panel show the same fields):
-  Prometheus     {"expr":"sum(rate(http_requests_total[5m]))","range":true}
-  Loki           {"expr":"{job=\"api\"} |= \"error\"","queryType":"range"}
-  Tempo          {"queryType":"traceql","query":"{ resource.service.name = \"api\" }","limit":20}
-  MySQL          {"rawSql":"select ...","format":"table"}
-  PostgreSQL     {"rawSql":"select ...","format":"table","rawQuery":true}
-  Panel targets: gfctl api GET /api/dashboards/uid/<uid>
+Examples (the targets of a dashboard panel show each data source's fields:
+gfctl api GET /api/dashboards/uid/<uid>):
+  gfctl query <prometheus-uid> -q 'sum(rate(http_requests_total[5m]))' --from now-6h
+  gfctl query <loki-uid> -q '{job="api"} |= "error"' -p queryType=range
+  gfctl query <tempo-uid> -q '{ resource.service.name = "api" }' -p limit=20
+  gfctl query <mysql-uid> -q 'select now()'          (SQL types default to format=table)
+  gfctl query <uid> '{"expr":"up","range":true}'     (the same as JSON)
 
 Files: the login is kept in $GFCTL_SESSION_FILE, by default gfctl/session.json in the user config
 directory (mode 600). Exit codes: 0 ok; 1 error; 3 not logged in or login expired.

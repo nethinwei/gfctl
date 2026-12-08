@@ -18,8 +18,8 @@ Open this link in a browser where you are signed in to Grafana, check the code a
 Waiting for approval…
 Logged in to https://grafana.example.com as Alice (alice)
 
-$ gfctl query <prometheus-uid> '{"expr":"sum(rate(http_requests_total[5m]))"}' --from now-6h
-$ gfctl query <mysql-uid> '{"rawSql":"select …","format":"table"}' --out result.csv
+$ gfctl query <prometheus-uid> -q 'sum(rate(http_requests_total[5m]))' --from now-6h
+$ gfctl query <mysql-uid> -q 'select …' --out result.csv
 ```
 
 This repository holds both parts:

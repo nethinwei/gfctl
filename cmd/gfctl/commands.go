@@ -61,30 +61,13 @@ func cmdDS(args []string) error {
 	if err != nil {
 		return err
 	}
-	// frontend/settings rather than /api/datasources: Viewers can read it, and it lists exactly the
-	// data sources the user can use.
-	b, err := call(c, http.MethodGet, "/api/frontend/settings", nil)
+	sources, err := dataSources(c)
 	if err != nil {
-		return err
-	}
-	var settings struct {
-		Datasources map[string]struct {
-			UID, Type, Name string
-			IsDefault       bool `json:"isDefault"`
-			Meta            struct {
-				BuiltIn bool `json:"builtIn"`
-			} `json:"meta"`
-		} `json:"datasources"`
-	}
-	if err := json.Unmarshal(b, &settings); err != nil {
 		return err
 	}
 	type row struct{ uid, typ, name string }
 	var rows []row
-	for _, d := range settings.Datasources {
-		if d.Meta.BuiltIn {
-			continue
-		}
+	for _, d := range sources {
 		name := d.Name
 		if d.IsDefault {
 			name += " (default)"
