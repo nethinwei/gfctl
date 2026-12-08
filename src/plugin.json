@@ -1,0 +1,66 @@
+{
+  "$schema": "https://raw.githubusercontent.com/grafana/grafana/main/docs/sources/developers/plugins/plugin.schema.json",
+  "type": "app",
+  "name": "gfctl",
+  "id": "nethinwei-gfctl-app",
+  "backend": true,
+  "executable": "gpx_gfctl",
+  "autoEnabled": true,
+  "info": {
+    "description": "Use Grafana from the command line as yourself. Device login for the gfctl CLI and AI agents on self-hosted Grafana.",
+    "author": {
+      "name": "nethinwei",
+      "url": "https://github.com/nethinwei/gfctl"
+    },
+    "keywords": [
+      "cli",
+      "device login",
+      "jwt",
+      "agent"
+    ],
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "links": [
+      {
+        "name": "Website",
+        "url": "https://github.com/nethinwei/gfctl"
+      },
+      {
+        "name": "Documentation",
+        "url": "https://github.com/nethinwei/gfctl/tree/main/docs"
+      },
+      {
+        "name": "License",
+        "url": "https://github.com/nethinwei/gfctl/blob/main/LICENSE"
+      }
+    ],
+    "version": "%VERSION%",
+    "updated": "%TODAY%",
+    "screenshots": [
+      {
+        "name": "Approve a login",
+        "path": "img/screenshots/approve.jpg"
+      },
+      {
+        "name": "Devices",
+        "path": "img/screenshots/devices.jpg"
+      }
+    ]
+  },
+  "includes": [
+    {
+      "type": "page",
+      "name": "Devices",
+      "path": "/a/nethinwei-gfctl-app/devices",
+      "role": "Viewer",
+      "addToNav": true,
+      "defaultNav": true
+    }
+  ],
+  "dependencies": {
+    "grafanaDependency": ">=12.0.0",
+    "plugins": []
+  }
+}

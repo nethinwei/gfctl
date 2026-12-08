@@ -1,0 +1,36 @@
+# Local test environment: Grafana with the plugin from dist/ and a throwaway key from .dev/.
+# Run `make dev-keys` first; see CONTRIBUTING.md.
+services:
+  grafana:
+    image: grafana/grafana:${GRAFANA_VERSION:-13.2.5}
+    container_name: gfctl-grafana
+    ports:
+      - '3000:3000'
+    volumes:
+      - ./dist:/var/lib/grafana/plugins/nethinwei-gfctl-app:ro
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./.dev/keys:/etc/grafana/gfctl:ro
+    environment:
+      GF_LOG_FILTERS: plugin.nethinwei-gfctl-app:debug
+    configs:
+      - source: grafana_ini
+        target: /etc/grafana/grafana.ini
+
+configs:
+  grafana_ini:
+    content: |
+      [plugins]
+      allow_loading_unsigned_plugins = nethinwei-gfctl-app
+
+      [plugin.nethinwei-gfctl-app]
+      private_key_file = /etc/grafana/gfctl/jwt.key
+      data_dir = /var/lib/grafana/gfctl
+
+      [auth.jwt]
+      enabled = true
+      header_name = X-JWT-Assertion
+      username_claim = sub
+      key_file = /etc/grafana/gfctl/jwt.pub
+      expect_claims = {"aud": "gfctl", "iss": "gfctl"}
+      auto_sign_up = false
+      skip_org_role_sync = true

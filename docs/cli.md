@@ -1,0 +1,86 @@
+# Using the gfctl CLI
+
+gfctl runs on Linux and macOS. Download a binary from the
+[releases](https://github.com/nethinwei/gfctl/releases), or build it with Go:
+
+```sh
+go install github.com/nethinwei/gfctl/cmd/gfctl@latest
+```
+
+## Log in
+
+```sh
+export GFCTL_PAIRING_TOKEN=…   # from your Grafana admin; or --pairing-token-file, or the prompt
+gfctl login --url https://grafana.example.com
+```
+
+gfctl prints a link and a code and waits up to 10 minutes. Open the link in any browser where you
+are signed in to Grafana (it can be on another machine), check that the code matches, and approve.
+
+The login is kept in `gfctl/session.json` in the user config directory
+(`~/.config` on Linux, `~/Library/Application Support` on macOS), mode 600, or in
+`$GFCTL_SESSION_FILE`. It renews itself while it is used and expires after 30 days without use
+(the server's `refresh_token_ttl`). Several gfctl processes can share it.
+
+`gfctl logout` signs the machine out on the server and deletes the file. You can also sign a device
+out on the plugin's **Devices** page.
+
+## Commands
+
+| Command                                  | What it does                                     |
+| ---------------------------------------- | ------------------------------------------------ |
+| `gfctl whoami`                           | Current user, organizations and roles            |
+| `gfctl ds [--org N]`                     | Data sources you can use: uid, type, name        |
+| `gfctl query <ds-uid> <query> [options]` | Runs queries like Explore (`POST /api/ds/query`) |
+| `gfctl api <METHOD> <path> [body]`       | Any Grafana API call; prints the response        |
+| `gfctl logout`                           | Signs out                                        |
+
+`--org N` picks the organization (header `X-Grafana-Org-Id`); the default is the user's current one.
+Options may come before or after the arguments.
+
+### query
+
+`<query>` is a JSON object or an array of them; `-` reads standard input, `@file` reads a file.
+gfctl fills `refId` (A, B, …), `datasource` and an `intervalMs` that fits the time range.
+
+| Option           | Default         |                                                                                    |
+| ---------------- | --------------- | ---------------------------------------------------------------------------------- |
+| `--from`, `--to` | `now-1h`, `now` | `now`, `now-15m`, `now-6h`, `now-7d`, epoch milliseconds or RFC 3339               |
+| `--max-rows`     | `200`           | Rows printed per table; `0` prints all                                             |
+| `--format`       | `tsv`           | `tsv`, `json` (rows and columns) or `raw` (Grafana's response)                     |
+| `--out file.csv` |                 | Writes every row to CSV and prints only the file name, row count and 5 sample rows |
+
+Use `--out` for large results, so that they stay out of an agent's context. With several result
+tables, each goes to its own file (`file-A-1.csv`, `file-B-2.csv`).
+
+Query fields depend on the data source. The `targets` of a dashboard panel show the same fields
+(`gfctl api GET /api/dashboards/uid/<uid>`). Examples:
+
+```sh
+gfctl query <prometheus-uid> '{"expr":"sum(rate(http_requests_total[5m]))","range":true}' --from now-6h
+gfctl query <loki-uid> '{"expr":"{job=\"api\"} |= \"error\"","queryType":"range"}'
+gfctl query <tempo-uid> '{"queryType":"traceql","query":"{ resource.service.name = \"api\" }","limit":20}'
+gfctl query <mysql-uid> '{"rawSql":"select now()","format":"table"}'
+gfctl query <postgres-uid> '{"rawSql":"select now()","format":"table","rawQuery":true}'
+```
+
+### api
+
+Only `GET` and `POST /api/ds/query` run by default. Add `--write` for requests that change things;
+they still need your Grafana permissions.
+
+## Exit codes
+
+| Code | Meaning                                                               |
+| ---- | --------------------------------------------------------------------- |
+| 0    | Success                                                               |
+| 1    | Error                                                                 |
+| 3    | Not logged in, or the login expired or was revoked: run `gfctl login` |
+
+## For AI agents
+
+- `gfctl login` blocks until the person approves. Show them the link and code, or run it in the
+  background and wait.
+- Exit code 3 means a person has to log in again.
+- Prefer `--out` and `--max-rows` to keep results small; prefer `gfctl ds` and panel targets to
+  guessing data source uids and query fields.
