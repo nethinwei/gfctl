@@ -269,3 +269,17 @@ func TestErrorsInRefIDOrder(t *testing.T) {
 		t.Fatalf("%q", sb.String())
 	}
 }
+
+func TestSkillInstall(t *testing.T) {
+	dir := t.TempDir()
+	if err := cmdSkill([]string{"install", "--dir", dir}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "gfctl", "SKILL.md"))
+	if err != nil || !strings.HasPrefix(string(b), "---\nname: gfctl\n") {
+		t.Fatalf("skill: %v %q", err, b[:min(len(b), 40)])
+	}
+	if err := cmdSkill([]string{"bogus"}); err == nil {
+		t.Fatal("an unknown subcommand must fail")
+	}
+}

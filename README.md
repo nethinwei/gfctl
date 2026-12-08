@@ -28,7 +28,8 @@ This repository holds both parts:
   list of devices in Grafana, and the backend that issues tokens. Its catalog page is
   [src/README.md](src/README.md).
 - **The gfctl CLI** (`cmd/gfctl/`): login, queries like Explore (`/api/ds/query`) with CSV export,
-  and any other Grafana API call.
+  and any other Grafana API call. It carries an agent skill (`gfctl skill install`) that teaches AI
+  agents to use it.
 
 ## Requirements
 

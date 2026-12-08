@@ -43,6 +43,10 @@ Commands (options may come before or after the arguments):
   gfctl api <METHOD> <path> [body]   any Grafana API; prints the response
       Only GET and POST /api/ds/query run by default; add --write for other changes.
 
+Agent skill (teaches an AI agent to use gfctl):
+  gfctl skill                        print the skill (SKILL.md)
+  gfctl skill install [--dir D]      write it to D/gfctl/SKILL.md; D defaults to ~/.claude/skills
+
 Common options:
   --org N        organization ID (header X-Grafana-Org-Id); default: the user's current one
 
@@ -65,6 +69,7 @@ var commands = map[string]func([]string) error{
 	"ds":     cmdDS,
 	"query":  cmdQuery,
 	"api":    cmdAPI,
+	"skill":  cmdSkill,
 }
 
 func main() {

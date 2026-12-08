@@ -82,6 +82,18 @@ they still need your Grafana permissions.
 
 ## For AI agents
 
+gfctl carries an agent skill (a `SKILL.md`) that teaches an AI agent how to use it: check the login,
+find data sources and query fields, keep big results in files, and leave writes to the person.
+
+```sh
+gfctl skill install                       # Claude Code: ~/.claude/skills/gfctl/SKILL.md
+gfctl skill install --dir <skills dir>    # another agent that reads SKILL.md skills
+gfctl skill                               # print it, e.g. to paste into AGENTS.md
+```
+
+The skill matches the binary it comes with; run `gfctl skill install` again after an upgrade.
+In short:
+
 - `gfctl login` blocks until the person approves. Show them the link and code, or run it in the
   background and wait.
 - Exit code 3 means a person has to log in again.
