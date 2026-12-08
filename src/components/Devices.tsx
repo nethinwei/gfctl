@@ -1,19 +1,63 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 
-import { dateTimeFormat } from '@grafana/data';
-import { Alert, CellProps, Column, ConfirmButton, InteractiveTable, LinkButton, Stack, Text } from '@grafana/ui';
+import { config } from '@grafana/runtime';
+import { Alert, InteractiveTable, LinkButton, Stack, Text } from '@grafana/ui';
 
-import { Device, errorMessage, listDevices, revokeDevice } from '../api';
+import { adminRevokeDevice, adminRevokeUser, Device, listAllDevices, listDevices, revokeDevice } from '../api';
+import { deviceColumns, useDeviceList } from './deviceTable';
 
-/** The devices the signed-in user approved, with a way to sign each out. */
+/** The devices the signed-in user approved; server admins also see everyone's. */
 export function Devices() {
-  const { devices, error, revoke } = useDevices();
+  const { devices, error, run } = useDeviceList(listDevices);
   return (
     <Stack direction="column" gap={2}>
       <Text color="secondary">
         Devices where you logged in with <code>gfctl login</code>. Each one acts with your Grafana permissions. Signing
         a device out takes effect within the access token lifetime.
       </Text>
+      <DeviceTable
+        devices={devices}
+        error={error}
+        columns={deviceColumns({ onRevoke: (d) => run(() => revokeDevice(d.id)) })}
+      />
+      <div>
+        <LinkButton variant="secondary" href="a/nethinwei-gfctl-app/device">
+          Approve a login with a code
+        </LinkButton>
+      </div>
+      {config.bootData.user.isGrafanaAdmin && <AllDevices />}
+    </Stack>
+  );
+}
+
+/** Every user's devices, for server admins. The plugin checks the role with Grafana as well. */
+function AllDevices() {
+  const { devices, error, run } = useDeviceList(listAllDevices);
+  const columns = deviceColumns({
+    onRevoke: (d) => run(() => adminRevokeDevice(d.id)),
+    onRevokeUser: (login) => run(() => adminRevokeUser(login)),
+  });
+  return (
+    <Stack direction="column" gap={2}>
+      <Text element="h3">All devices</Text>
+      <Text color="secondary">
+        As a server admin you can sign out anyone&apos;s devices. Grafana cannot disable a user who used gfctl, so to
+        cut someone off, sign out all their devices and delete the user or remove them from their organizations.
+      </Text>
+      <DeviceTable devices={devices} error={error} columns={columns} />
+    </Stack>
+  );
+}
+
+interface DeviceTableProps {
+  devices: Device[] | null;
+  error: string;
+  columns: ReturnType<typeof deviceColumns>;
+}
+
+function DeviceTable({ devices, error, columns }: DeviceTableProps) {
+  return (
+    <>
       {error && (
         <Alert severity="error" title="Cannot load devices">
           {error}
@@ -21,69 +65,8 @@ export function Devices() {
       )}
       {devices && devices.length === 0 && <Text italic>No devices.</Text>}
       {devices && devices.length > 0 && (
-        <InteractiveTable columns={deviceColumns(revoke)} data={devices} getRowId={(d: Device) => d.id} />
+        <InteractiveTable columns={columns} data={devices} getRowId={(d: Device) => d.id} />
       )}
-      <div>
-        <LinkButton variant="secondary" href="a/nethinwei-gfctl-app/device">
-          Approve a login with a code
-        </LinkButton>
-      </div>
-    </Stack>
+    </>
   );
-}
-
-function useDevices() {
-  const [devices, setDevices] = useState<Device[] | null>(null);
-  const [error, setError] = useState('');
-  const [version, setVersion] = useState(0); // bumped to reload the list
-
-  useEffect(() => {
-    let live = true;
-    listDevices()
-      .then((d) => {
-        if (live) {
-          setDevices(d);
-          setError('');
-        }
-      })
-      .catch((e) => live && setError(errorMessage(e)));
-    return () => {
-      live = false;
-    };
-  }, [version]);
-
-  const revoke = async (id: string) => {
-    try {
-      await revokeDevice(id);
-      setVersion((v) => v + 1);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  };
-
-  return { devices, error, revoke };
-}
-
-const dateCell =
-  (key: 'createdAt' | 'lastUsedAt' | 'expiresAt') =>
-  ({ row }: CellProps<Device>) =>
-    dateTimeFormat(row.original[key]);
-
-function deviceColumns(revoke: (id: string) => void): Array<Column<Device>> {
-  return [
-    { id: 'hostname', header: 'Device', cell: ({ row }: CellProps<Device>) => row.original.hostname || 'unknown' },
-    { id: 'client', header: 'Client' },
-    { id: 'createdAt', header: 'Approved', cell: dateCell('createdAt') },
-    { id: 'lastUsedAt', header: 'Last refreshed', cell: dateCell('lastUsedAt') },
-    { id: 'expiresAt', header: 'Expires if unused', cell: dateCell('expiresAt') },
-    {
-      id: 'actions',
-      header: '',
-      cell: ({ row }: CellProps<Device>) => (
-        <ConfirmButton confirmText="Sign out" confirmVariant="destructive" onConfirm={() => revoke(row.original.id)}>
-          Sign out
-        </ConfirmButton>
-      ),
-    },
-  ];
 }

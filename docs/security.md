@@ -53,8 +53,9 @@ The flow follows the OAuth 2.0 device authorization grant (RFC 8628):
   `auto_sign_up` is off. Their devices are signed out at the next refresh.
 - **Grafana cannot disable a user who used gfctl.** Once a user signs in through `[auth.jwt]`, Grafana
   treats the account as external and refuses to disable it ("Could not disable external user"),
-  as it does for OAuth and LDAP users. To cut such a user off, delete the user, remove them from
-  their organizations, or have them sign their devices out. Users who sign in with OAuth or LDAP
+  as it does for OAuth and LDAP users. To cut such a user off, a server admin signs out all their
+  devices under **All devices** on the plugin page, then deletes the user or removes them from
+  their organizations. Users who sign in with OAuth or LDAP
   were external already, so nothing changes for them.
 - **Whoever has the pairing token can block new logins** by starting logins until the plugin's limit
   of 10,000 pending ones is reached, for `device_code_ttl` at a time. The plugin logs a warning when
@@ -65,6 +66,9 @@ The flow follows the OAuth 2.0 device authorization grant (RFC 8628):
 - The plugin logs every approval, denial and sign-out with the user's login, and warns when it signs
   a device out by itself (a reused refresh token, a user that changed).
 - The health check fails when the private key is readable by other users.
+- **Server admins manage everyone's devices.** The plugin learns the organization role only, so for
+  the admin pages it asks Grafana's `/api/user`, as the person, whether they are a server admin.
+  Like an approval, this records a JWT login for the admin (see above).
 
 ## What a user should know
 

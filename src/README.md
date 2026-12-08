@@ -18,11 +18,14 @@ browser. That makes it a fit for AI agents, scripts and remote machines.
 The plugin adds two pages:
 
 - **Approve a gfctl login**: shows the code, the device and the client, and lets you approve or deny.
-- **Devices**: the devices you approved, with a way to sign each one out.
+- **Devices**: the devices you approved, with a way to sign each one out. Grafana server admins
+  also see every user's devices and can sign out any of them, or all devices of a user.
 
 ![Approve a gfctl login](https://raw.githubusercontent.com/nethinwei/gfctl/main/src/img/screenshots/approve.jpg)
 
 ![Devices](https://raw.githubusercontent.com/nethinwei/gfctl/main/src/img/screenshots/devices.jpg)
+
+![All devices, for server admins](https://raw.githubusercontent.com/nethinwei/gfctl/main/src/img/screenshots/admin.jpg)
 
 Under the hood the plugin issues short-lived JWTs that Grafana's
 [JWT authentication](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/jwt/)

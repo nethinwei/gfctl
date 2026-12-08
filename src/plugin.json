@@ -41,6 +41,10 @@
       {
         "name": "Devices",
         "path": "img/screenshots/devices.jpg"
+      },
+      {
+        "name": "All devices (server admins)",
+        "path": "img/screenshots/admin.jpg"
       }
     ]
   },

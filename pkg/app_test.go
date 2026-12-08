@@ -20,20 +20,22 @@ import (
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
 )
 
-// fakeIdentity plays Grafana's /api/user: login → UID, or an error.
+// fakeIdentity plays Grafana's /api/user: login → UID and server-admin flag, or an error.
 type fakeIdentity struct {
-	uids map[string]string
-	err  error
+	uids   map[string]string
+	admins map[string]bool
+	err    error
 }
 
-func (f *fakeIdentity) userUID(_ context.Context, login string) (string, error) {
+func (f *fakeIdentity) lookup(_ context.Context, login string) (grafanaUser, error) {
 	if f.err != nil {
-		return "", f.err
+		return grafanaUser{}, f.err
 	}
-	if uid, ok := f.uids[login]; ok {
-		return uid, nil
+	uid, ok := f.uids[login]
+	if !ok {
+		return grafanaUser{}, errUserGone
 	}
-	return "", errUserGone
+	return grafanaUser{UID: uid, IsGrafanaAdmin: f.admins[login]}, nil
 }
 
 type harness struct {
@@ -51,7 +53,10 @@ func newHarness(t *testing.T) *harness {
 	}
 	cfg := &Config{DataDir: t.TempDir(), JWTHeader: "X-JWT-Assertion", Issuer: "gfctl", Audience: "gfctl",
 		AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, CodeTTL: 10 * time.Minute}
-	identity := &fakeIdentity{uids: map[string]string{"alice": "u-alice", "bob": "u-bob"}}
+	identity := &fakeIdentity{
+		uids:   map[string]string{"alice": "u-alice", "bob": "u-bob", "root": "u-root"},
+		admins: map[string]bool{"root": true},
+	}
 	h := &harness{t: t, now: time.Unix(1_800_000_000, 0), identity: identity}
 	s := &Service{cfg: cfg, key: key, identity: h.identity, user: func(*http.Request) *backend.User { return h.user }}
 	s.now = func() time.Time { return h.now }
@@ -377,5 +382,45 @@ func TestUserCode(t *testing.T) {
 	}
 	if normalizeUserCode("wdjb mjht") != "WDJB-MJHT" || normalizeUserCode("abc") != "" {
 		t.Fatal("normalize")
+	}
+}
+
+func TestAdminSignsOutAnyDevice(t *testing.T) {
+	h := newHarness(t)
+	aliceToken := h.login("alice")["refresh_token"].(string)
+	h.login("alice")
+	bobToken := h.login("bob")["refresh_token"].(string)
+
+	// Only server admins, as Grafana reports them, see and sign out other users' devices.
+	h.as("bob")
+	h.expect("GET", "/admin/grants", nil, 403, "forbidden")
+	h.expect("DELETE", "/admin/users/alice/grants", nil, 403, "forbidden")
+	h.identity.err = errors.New("connection refused")
+	h.as("root")
+	h.expect("GET", "/admin/grants", nil, 502, "server_error")
+	h.identity.err = nil
+
+	_, raw := h.raw("GET", "/admin/grants", nil)
+	var devices []map[string]any
+	if err := json.Unmarshal(raw, &devices); err != nil || len(devices) != 3 {
+		t.Fatalf("all devices: %s", raw)
+	}
+	var bobsID string
+	for _, d := range devices {
+		if d["login"] == "bob" {
+			bobsID = d["id"].(string)
+		}
+	}
+	h.expect("DELETE", "/admin/grants/"+bobsID, nil, 200, "")
+	h.expect("DELETE", "/admin/grants/"+bobsID, nil, 404, "not_found")
+	if code, _ := h.refresh(bobToken); code != 400 {
+		t.Fatalf("bob's device should be signed out: %d", code)
+	}
+
+	if out := h.expect("DELETE", "/admin/users/alice/grants", nil, 200, ""); out["signedOut"] != 2.0 {
+		t.Fatalf("sign out alice: %v", out)
+	}
+	if code, _ := h.refresh(aliceToken); code != 400 {
+		t.Fatalf("alice's device should be signed out: %d", code)
 	}
 }

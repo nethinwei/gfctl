@@ -218,7 +218,24 @@ func (s *grantStore) revokeToken(refresh string) error {
 	return s.saveLocked()
 }
 
-// list returns the grants of a user, newest first.
+// revokeLogin deletes every grant of a user and tells how many there were.
+func (s *grantStore) revokeLogin(login string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, g := range s.grants {
+		if g.Login == login {
+			s.removeLocked(g)
+			n++
+		}
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	return n, s.saveLocked()
+}
+
+// list returns the grants of a user, or of everyone when login is empty, newest first.
 func (s *grantStore) list(login string) []Grant {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -227,7 +244,7 @@ func (s *grantStore) list(login string) []Grant {
 	}
 	var out []Grant
 	for _, g := range s.grants {
-		if g.Login == login {
+		if login == "" || g.Login == login {
 			out = append(out, *g)
 		}
 	}
