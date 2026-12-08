@@ -2,6 +2,19 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org/).
 
+## 0.1.2 (2026-12-08)
+
+### Features
+
+- Queries that return a frame per series (`timeseries-multi`, `numeric-multi`, such as Prometheus)
+  print as one table, as in Explore's table view.
+- `gfctl query --columns a,b`: keep only these columns, in this order.
+
+### Fixes
+
+- A failed query no longer prints an empty table, and gfctl exits with 1 when every query failed.
+  The empty frame that came with the error made it look like a result.
+
 ## 0.1.1 (2026-12-08)
 
 ### Features

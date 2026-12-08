@@ -1,6 +1,6 @@
 {
   "name": "gfctl",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Use Grafana from the command line as yourself: device login for CLIs and agents.",
   "license": "Apache-2.0",
   "author": "nethinwei",

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -28,23 +29,34 @@ type frame struct {
 		Name string `json:"name"`
 		// Meta.Notices are the data source's remarks on the result, such as "incomplete results".
 		Meta struct {
+			// Type is the data plane frame type, e.g. timeseries-multi: one frame per series.
+			Type    string `json:"type"`
 			Notices []struct {
 				Severity string `json:"severity"`
 				Text     string `json:"text"`
 			} `json:"notices"`
 		} `json:"meta"`
-		Fields []struct {
-			Name   string            `json:"name"`
-			Type   string            `json:"type"`
-			Labels map[string]string `json:"labels"`
-			Config struct {
-				DisplayNameFromDS string `json:"displayNameFromDS"`
-			} `json:"config"`
-		} `json:"fields"`
+		Fields []field `json:"fields"`
 	} `json:"schema"`
 	Data struct {
 		Values [][]any `json:"values"`
 	} `json:"data"`
+}
+
+type field struct {
+	Name   string            `json:"name"`
+	Type   string            `json:"type"`
+	Labels map[string]string `json:"labels"`
+	Config struct {
+		DisplayNameFromDS string `json:"displayNameFromDS"`
+	} `json:"config"`
+}
+
+func (f frame) rows() int {
+	if len(f.Data.Values) == 0 {
+		return 0
+	}
+	return len(f.Data.Values[0])
 }
 
 // A table is one frame as rows, for output.
@@ -83,7 +95,11 @@ func decodeDS(body []byte, maxRows int) (*queryResult, error) {
 		if r.Error != "" {
 			out.Errors[id] = r.Error
 		}
-		for _, f := range r.Frames {
+		for _, f := range mergeFrames(r.Frames) {
+			// A failed query often comes with an empty frame; it is not a result.
+			if r.Error != "" && f.rows() == 0 {
+				continue
+			}
 			out.Tables = append(out.Tables, toTable(id, f, maxRows))
 		}
 	}
@@ -106,9 +122,7 @@ func toTable(refID string, f frame, maxRows int) table {
 		t.Columns = append(t.Columns, name)
 		isTime[i] = fd.Type == "time"
 	}
-	if len(f.Data.Values) > 0 {
-		t.TotalRows = len(f.Data.Values[0])
-	}
+	t.TotalRows = f.rows()
 	n := t.TotalRows
 	if maxRows > 0 && n > maxRows {
 		n, t.Truncated = maxRows, true
@@ -118,6 +132,29 @@ func toTable(refID string, f frame, maxRows int) table {
 		t.Rows[r] = rowAt(f.Data.Values, isTime, r)
 	}
 	return t
+}
+
+// keepColumns keeps the named columns of every table, in the order given.
+func (res *queryResult) keepColumns(names []string) error {
+	for i := range res.Tables {
+		t := &res.Tables[i]
+		idx := make([]int, len(names))
+		for j, n := range names {
+			if idx[j] = slices.Index(t.Columns, n); idx[j] < 0 {
+				return fmt.Errorf("--columns: table %s has no column %q; its columns: %s",
+					t.RefID, n, strings.Join(t.Columns, ", "))
+			}
+		}
+		t.Columns = slices.Clone(names)
+		for r, row := range t.Rows {
+			picked := make([]any, len(idx))
+			for j, c := range idx {
+				picked[j] = row[c]
+			}
+			t.Rows[r] = picked
+		}
+	}
+	return nil
 }
 
 // labelSuffix renders series labels like Prometheus does: {a="1",b="2"}.
@@ -186,11 +223,7 @@ func writeErrors(w io.Writer, res *queryResult) {
 func writeRows(w io.Writer, columns []string, rows [][]any) {
 	fmt.Fprintln(w, strings.Join(escapeAll(columns), "\t"))
 	for _, row := range rows {
-		cells := make([]string, len(row))
-		for i, v := range row {
-			cells[i] = cell(v)
-		}
-		fmt.Fprintln(w, strings.Join(escapeAll(cells), "\t"))
+		fmt.Fprintln(w, strings.Join(escapeAll(cells(row)), "\t"))
 	}
 }
 
@@ -232,6 +265,14 @@ func writeCSVSummary(w io.Writer, res *queryResult, paths []string) {
 		writeNotices(w, t)
 		writeRows(w, t.Columns, t.Rows[:min(len(t.Rows), 5)])
 	}
+}
+
+func cells(row []any) []string {
+	out := make([]string, len(row))
+	for i, v := range row {
+		out[i] = cell(v)
+	}
+	return out
 }
 
 func cell(v any) string {
@@ -293,11 +334,7 @@ func writeCSV(path string, t table) error {
 	records := make([][]string, 0, len(t.Rows)+1)
 	records = append(records, t.Columns)
 	for _, row := range t.Rows {
-		cells := make([]string, len(row))
-		for i, v := range row {
-			cells[i] = cell(v)
-		}
-		records = append(records, cells)
+		records = append(records, cells(row))
 	}
 	if err := w.WriteAll(records); err != nil {
 		_ = f.Close()

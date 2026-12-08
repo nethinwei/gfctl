@@ -29,7 +29,7 @@ Log in (once per machine; the login renews itself while it is used):
 
 Commands (options may come before or after the arguments):
   gfctl whoami                       the current user, organizations and roles
-  gfctl ds [--org N]                 data sources: uid, type, name
+  gfctl ds                           data sources: uid, type, name
   gfctl query <ds-uid> -q <text> [-p key=value ...] [options]
   gfctl query <ds-uid> <query JSON> [options]
       Runs queries like Explore does (POST /api/ds/query).
@@ -43,6 +43,7 @@ Commands (options may come before or after the arguments):
       datasource is set to <ds-uid>.
       --from now-1h --to now         time range: now, now-15m/-6h/-7d, epoch ms or RFC 3339
       --max-rows 200                 rows printed per table (0: no limit)
+      --columns a,b                  keep only these columns of every table, in this order
       --format tsv|json|raw          default tsv; raw is Grafana's response
       Data source remarks print as "# <refId> warning: …"; a warning about incomplete results
       means the numbers are partial: run again or narrow the range.
@@ -56,8 +57,8 @@ Agent skill (teaches an AI agent to use gfctl):
   gfctl skill                        print the skill (SKILL.md)
   gfctl skill install [--dir D]      write it to D/gfctl/SKILL.md; D defaults to ~/.claude/skills
 
-Common options:
-  --org N        organization ID (header X-Grafana-Org-Id); default: the user's current one
+--org N (ds, query, api): the organization (header X-Grafana-Org-Id); default: the user's
+current one.
 
 Examples (the targets of a dashboard panel show each data source's fields:
 gfctl api GET /api/dashboards/uid/<uid>):

@@ -30,15 +30,15 @@ out on the plugin's **Devices** page.
 
 ## Commands
 
-| Command                                  | What it does                                     |
-| ---------------------------------------- | ------------------------------------------------ |
-| `gfctl whoami`                           | Current user, organizations and roles            |
-| `gfctl ds [--org N]`                     | Data sources you can use: uid, type, name        |
+| Command                                    | What it does                                     |
+| ------------------------------------------ | ------------------------------------------------ |
+| `gfctl whoami`                             | Current user, organizations and roles            |
+| `gfctl ds [--org N]`                       | Data sources you can use: uid, type, name        |
 | `gfctl query <ds-uid> -q <text> [options]` | Runs queries like Explore (`POST /api/ds/query`) |
-| `gfctl api <METHOD> <path> [body]`       | Any Grafana API call; prints the response        |
-| `gfctl logout`                           | Signs out                                        |
+| `gfctl api <METHOD> <path> [body]`         | Any Grafana API call; prints the response        |
+| `gfctl logout`                             | Signs out                                        |
 
-`--org N` picks the organization (header `X-Grafana-Org-Id`); the default is the user's current one.
+`--org N` (for `ds`, `query` and `api`) picks the organization (header `X-Grafana-Org-Id`); the default is the user's current one.
 Options may come before or after the arguments.
 
 ### query
@@ -63,6 +63,12 @@ For both, `-` reads standard input and `@file` reads a file. gfctl fills `refId`
 | `--max-rows`     | `200`           | Rows printed per table; `0` prints all                                             |
 | `--format`       | `tsv`           | `tsv`, `json` (rows and columns) or `raw` (Grafana's response)                     |
 | `--out file.csv` |                 | Writes every row to CSV and prints only the file name, row count and 5 sample rows |
+| `--columns a,b`  |                 | Keeps only these columns of every table, in this order                             |
+
+A query that returns one frame per series (frame types `timeseries-multi` and `numeric-multi`,
+such as Prometheus) prints as one table, like Explore's table view: a column per series joined
+on time, or a row per series with its labels as columns. When every query failed, gfctl exits
+with 1.
 
 Remarks of the data source on a table print as `# <refId> warning: …` (or `info:`), and as
 `notices` in JSON. A warning about incomplete results (for example from a heavy SLS query) means

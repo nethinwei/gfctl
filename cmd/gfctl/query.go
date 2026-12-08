@@ -14,7 +14,7 @@ import (
 )
 
 type queryOptions struct {
-	uid, query, org, from, to, format, out string
+	uid, query, org, from, to, format, out, columns string
 	// text is the query text of -q; queryField the field it goes in.
 	text, queryField string
 	params           params
@@ -33,6 +33,7 @@ func parseQueryArgs(args []string) (*queryOptions, error) {
 	fs.IntVar(&o.maxRows, "max-rows", 200, "rows printed per table")
 	fs.StringVar(&o.format, "format", "tsv", "tsv|json|raw")
 	fs.StringVar(&o.out, "out", "", "write every row to this CSV file")
+	fs.StringVar(&o.columns, "columns", "", "comma-separated columns to keep, in this order")
 	fs.StringVar(&o.text, "query", "", "same as -q")
 	pos, err := parse(fs, args)
 	switch {
@@ -45,8 +46,8 @@ func parseQueryArgs(args []string) (*queryOptions, error) {
 		return nil, errors.New("--query-field goes with -q")
 	case o.format != "tsv" && o.format != "json" && o.format != "raw":
 		return nil, errors.New("--format must be tsv, json or raw")
-	case o.out != "" && o.format == "raw":
-		return nil, errors.New("--out does not go with --format raw")
+	case o.format == "raw" && (o.out != "" || o.columns != ""):
+		return nil, errors.New("--out and --columns do not go with --format raw")
 	}
 	o.uid = pos[0]
 	if len(pos) == 2 {
@@ -129,6 +130,11 @@ func printQueryResult(o *queryOptions, status int, resp []byte) error {
 	}
 	if decErr != nil {
 		return decErr
+	}
+	if o.columns != "" {
+		if err := res.keepColumns(strings.Split(o.columns, ",")); err != nil {
+			return err
+		}
 	}
 	switch {
 	case o.out != "":

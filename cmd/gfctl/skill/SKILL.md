@@ -47,19 +47,31 @@ gfctl query <ds-uid> -q '<query text>' [-p key=value ...] --from now-6h --to now
 - Anything `-q`/`-p` cannot say, or several queries at once: pass the whole query as JSON instead
   of `-q`: `gfctl query <ds-uid> '<query JSON or array>'` (`@file` and `-` work too).
 - refId, datasource and the interval are filled in.
+- Several series of one query (Prometheus and other time series) come as one table: a column
+  per series, or for an instant query a row per series with its labels as columns.
+- `--columns a,b,c` keeps only those columns, in that order; useful for wide results such as
+  logs (an unknown name fails and lists the columns). Run once with `--max-rows 1` to see them.
 - Output is TSV, at most `--max-rows` (200) rows per table; a header line tells the total and
   whether rows were left out. `--format json` gives rows and columns as JSON.
 - Results that may be large: use `--out /tmp/<name>.csv`. Only the file name, row count and five
   sample rows are printed; then read just the part of the file you need (`head`, `grep`, a short
   script) instead of loading it all.
-- Lines starting with `# <refId> error:` are failed queries; the others still have results.
+- Lines starting with `# <refId> error:` are failed queries; the others still have results. When
+  every query failed, gfctl exits with 1.
+- Times print in UTC (`…Z`). A database time without a time zone prints as if it were UTC,
+  e.g. a value in local time; check the query before you convert it.
+- Panel queries can contain dashboard variables (`$var`, `${var}`, `${var:csv}`): gfctl does
+  not replace them. Put in values (see the dashboard's `templating`) or drop those conditions.
+  Macros such as `$__timeFilter` work, the data source expands them.
 - Lines like `# <refId> warning: …` are the data source's remarks on that table (`notices` in JSON).
   A warning about incomplete or partial results means the rows are not the whole answer: run the
   query again, or narrow the time range, before reporting any number from it.
 
 ## Other API calls
 
-- `gfctl api GET <path>` calls any Grafana API and prints the JSON answer.
+- `gfctl api GET <path>` calls any Grafana API and prints the JSON answer. Answers can be big
+  (a dashboard is tens of KB): pipe them to `jq` or a short script and keep only what you need,
+  e.g. `gfctl api GET /api/dashboards/uid/<uid> | jq '.dashboard.panels[] | {id, title, targets}'`.
 - Requests other than GET (and POST /api/ds/query) need `--write`. Use it only when the person
   asked for that change, and say what it will change before running it.
 

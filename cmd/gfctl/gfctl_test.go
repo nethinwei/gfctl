@@ -382,3 +382,72 @@ func TestQueryArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeTimeSeries(t *testing.T) {
+	body := `{"results":{"A":{"frames":[
+	  {"schema":{"meta":{"type":"timeseries-multi"},"fields":[{"name":"Time","type":"time"},
+	    {"name":"Value","type":"number","labels":{"job":"a"}}]},"data":{"values":[[2000,1000],[2,1]]}},
+	  {"schema":{"meta":{"type":"timeseries-multi"},"fields":[{"name":"Time","type":"time"},
+	    {"name":"Value","type":"number","labels":{"job":"b"}}]},"data":{"values":[[2000,3000],[20,30]]}}]}}}`
+	res, err := decodeDS([]byte(body), 0)
+	if err != nil || len(res.Tables) != 1 {
+		t.Fatalf("one table expected: %+v %v", res, err)
+	}
+	got, _ := json.Marshal(res.Tables[0])
+	want := `{"refId":"A","columns":["Time","Value{job=\"a\"}","Value{job=\"b\"}"],"rows":[` +
+		`["1970-01-01T00:00:01.000Z",1,null],["1970-01-01T00:00:02.000Z",2,20],["1970-01-01T00:00:03.000Z",null,30]],` +
+		`"totalRows":3}`
+	if string(got) != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
+func TestMergeNumbers(t *testing.T) {
+	body := `{"results":{"A":{"frames":[
+	  {"schema":{"meta":{"type":"numeric-multi"},"fields":[
+	    {"name":"Value","type":"number","labels":{"job":"a"}}]},"data":{"values":[[1]]}},
+	  {"schema":{"meta":{"type":"numeric-multi"},"fields":[
+	    {"name":"Value","type":"number","labels":{"job":"b","env":"x"}}]},"data":{"values":[[2]]}}]}}}`
+	res, _ := decodeDS([]byte(body), 0)
+	got, _ := json.Marshal(res.Tables)
+	want := `[{"refId":"A","columns":["env","job","Value"],"rows":[[null,"a",1],["x","b",2]],"totalRows":2}]`
+	if string(got) != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
+func TestOtherFramesAreNotMerged(t *testing.T) {
+	body := `{"results":{"A":{"frames":[
+	  {"schema":{"fields":[{"name":"n","type":"number"}]},"data":{"values":[[1]]}},
+	  {"schema":{"fields":[{"name":"n","type":"number"}]},"data":{"values":[[2]]}}]}}}`
+	if res, _ := decodeDS([]byte(body), 0); len(res.Tables) != 2 {
+		t.Fatalf("frames without a multi type stay apart: %+v", res.Tables)
+	}
+}
+
+func TestFailedQueryIsNotAnEmptyResult(t *testing.T) {
+	body := `{"results":{"A":{"error":"division by zero","status":500,
+	  "frames":[{"schema":{"fields":[]},"data":{"values":[]}}]}}}`
+	res, _ := decodeDS([]byte(body), 0)
+	if len(res.Tables) != 0 || res.Errors["A"] == "" {
+		t.Fatalf("the empty frame of a failed query is dropped: %+v", res)
+	}
+	err := printQueryResult(&queryOptions{format: "tsv"}, http.StatusInternalServerError, []byte(body))
+	if err == nil {
+		t.Fatal("a failed query must end with an error")
+	}
+}
+
+func TestKeepColumns(t *testing.T) {
+	res, _ := decodeDS([]byte(framesBody), 0)
+	if err := res.keepColumns([]string{"v{a=\"1\",b=\"2\"}", "time"}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(res.Tables[0].Rows[0])
+	if string(got) != `[1.5,"2023-11-14T22:13:20.000Z"]` || res.Tables[0].Columns[1] != "time" {
+		t.Fatalf("got %s %v", got, res.Tables[0].Columns)
+	}
+	if err := res.keepColumns([]string{"nope"}); err == nil || !strings.Contains(err.Error(), "its columns") {
+		t.Fatalf("an unknown column must list the columns: %v", err)
+	}
+}
