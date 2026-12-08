@@ -12,12 +12,7 @@
       "name": "nethinwei",
       "url": "https://github.com/nethinwei/gfctl"
     },
-    "keywords": [
-      "cli",
-      "device login",
-      "jwt",
-      "agent"
-    ],
+    "keywords": ["cli", "device login", "jwt", "agent"],
     "logos": {
       "small": "img/logo.svg",
       "large": "img/logo.svg"

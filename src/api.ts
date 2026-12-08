@@ -28,9 +28,14 @@ async function call<T>(method: string, path: string, data?: unknown): Promise<T>
       getBackendSrv().fetch<T>({ method, url: base + path, data, showErrorAlert: false, showSuccessAlert: false })
     );
     return res.data;
-  } catch (e: any) {
-    throw new Error(e?.data?.error_description ?? e?.data?.message ?? e?.statusText ?? 'request failed');
+  } catch (e) {
+    const err = e as { data?: { error_description?: string; message?: string }; statusText?: string };
+    throw new Error(err.data?.error_description ?? err.data?.message ?? err.statusText ?? 'request failed');
   }
+}
+
+export function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 export const lookupDevice = (code: string) => call<DeviceRequest>('GET', '/device?code=' + encodeURIComponent(code));

@@ -14,7 +14,10 @@ export GFCTL_PAIRING_TOKEN=…   # from your Grafana admin; or --pairing-token-f
 gfctl login --url https://grafana.example.com
 ```
 
-gfctl prints a link and a code and waits up to 10 minutes. Open the link in any browser where you
+Use an `https://` URL: tokens travel in request headers. gfctl refuses plain `http://` except to
+`localhost`, unless you add `--insecure`.
+
+gfctl prints a link and a code and waits up to 10 minutes (Ctrl-C cancels). Open the link in any browser where you
 are signed in to Grafana (it can be on another machine), check that the code matches, and approve.
 
 The login is kept in `gfctl/session.json` in the user config directory

@@ -25,11 +25,24 @@ Thanks for helping. Bug reports and feature requests go to
 
 ```sh
 npm install
-make test        # go vet, go test, TypeScript type check
-make lint        # ESLint
+make hooks       # once: run `make ci` before every git push
+make ci          # everything CI checks; see below
 make plugin      # frontend and backend binaries into dist/
 make cli         # bin/gfctl
 ```
+
+`make ci` is exactly what GitHub Actions runs:
+
+| Target          | Checks                                                                                 |
+| --------------- | -------------------------------------------------------------------------------------- |
+| `make test`     | `go vet`, `go test -race`, TypeScript type check                                       |
+| `make lint`     | golangci-lint (`.golangci.yml`), ESLint (`eslint.config.mjs`), `scripts/check-size.sh` |
+| `make vuln`     | govulncheck on the Go code                                                             |
+| `make validate` | Grafana's plugin-validator on the plugin archive (needs Docker)                        |
+
+The lint rules keep the code small and readable: files at most 500 lines, functions at most
+50 lines, cyclomatic complexity at most 15, lines at most 120 characters, and every error handled.
+Split code rather than raise a limit.
 
 ## Run a test environment
 
@@ -45,7 +58,8 @@ bin/gfctl login --url http://localhost:3000
 Open the printed link, sign in as `alice` (password `alice`), and approve. Then try
 `bin/gfctl whoami`, `bin/gfctl ds` and `bin/gfctl query testdata '{"scenarioId":"random_walk"}'`.
 
-`make dev-keys` makes a throwaway signing key in `.dev/keys/`. After a change to the backend, run
+`make dev-keys` makes a throwaway signing key in `.dev/keys/`, readable by the container, so the
+plugin's health check warns about it; that is expected in the test environment. After a change to the backend, run
 `make backend && docker compose restart grafana`; after a change to the frontend, `npm run build`
 and reload the page.
 

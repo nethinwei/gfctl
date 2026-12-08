@@ -1,0 +1,9 @@
+# Configuration of grafana/plugin-validator for `make validate` and CI.
+global:
+  enabled: true
+
+analyzers:
+  # The grafana.com organization "nethinwei" does not exist yet; this analyzer fails until it does.
+  # Remove this entry once the account is registered.
+  org:
+    enabled: false

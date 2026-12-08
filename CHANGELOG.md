@@ -9,3 +9,10 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 - Device login (RFC 8628 style) for the gfctl CLI: approval page, devices page and sign-out.
 - Short-lived JWT access tokens for Grafana's JWT authentication, and rotating refresh tokens.
 - gfctl CLI: `login`, `logout`, `whoami`, `ds`, `query` (with TSV, JSON and CSV output) and `api`.
+
+### Security
+
+- Grants are bound to the user's Grafana UID, checked on every refresh.
+- A refresh token reused after rotation signs the device out.
+- The health check fails on a private key that other users can read; keys under 2048 bits are refused.
+- The CLI refuses plain `http://` except to localhost, unless `--insecure`.

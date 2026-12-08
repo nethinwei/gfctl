@@ -6,10 +6,12 @@ import (
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend/app"
 	"github.com/grafana/grafana-plugin-sdk-go/backend/log"
+
+	"github.com/nethinwei/gfctl/internal/protocol"
 )
 
 func main() {
-	if err := app.Manage(pluginID, newApp, app.ManageOpts{}); err != nil {
+	if err := app.Manage(protocol.PluginID, newApp, app.ManageOpts{}); err != nil {
 		log.DefaultLogger.Error(err.Error())
 		os.Exit(1)
 	}

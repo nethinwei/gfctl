@@ -57,16 +57,17 @@ Restart Grafana after the change.
 Grafana passes the keys of `[plugin.nethinwei-gfctl-app]` to the plugin; environment variables
 `GF_PLUGIN_<KEY>` (for example `GF_PLUGIN_ACCESS_TOKEN_TTL`) override them.
 
-| Key                 | Default           | Meaning                                                                        |
-| ------------------- | ----------------- | ------------------------------------------------------------------------------ |
-| `private_key_file`  | required          | PEM file of the RSA private key that signs access tokens                       |
-| `data_dir`          | required          | Directory where the plugin keeps approved devices (`grants.json`)              |
-| `jwt_header`        | `X-JWT-Assertion` | Header that carries the access token; must equal `header_name` in `[auth.jwt]` |
-| `issuer`            | `gfctl`           | `iss` of the access tokens; must match `expect_claims`                         |
-| `audience`          | `gfctl`           | `aud` of the access tokens; must match `expect_claims`                         |
-| `access_token_ttl`  | `15m`             | Lifetime of an access token; also the longest delay of a sign-out              |
-| `refresh_token_ttl` | `720h`            | A device that does not refresh for this long is signed out                     |
-| `device_code_ttl`   | `10m`             | How long a login waits for approval                                            |
+| Key                 | Default           | Meaning                                                                                                                                                    |
+| ------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `private_key_file`  | required          | PEM file of the RSA private key that signs access tokens                                                                                                   |
+| `data_dir`          | required          | Directory where the plugin keeps approved devices (`grants.json`)                                                                                          |
+| `grafana_url`       | `root_url`        | How the plugin reaches Grafana's API to check users; set it (for example `http://127.0.0.1:3000`) when `root_url` is not reachable from the Grafana server |
+| `jwt_header`        | `X-JWT-Assertion` | Header that carries the access token; must equal `header_name` in `[auth.jwt]`                                                                             |
+| `issuer`            | `gfctl`           | `iss` of the access tokens; must match `expect_claims`                                                                                                     |
+| `audience`          | `gfctl`           | `aud` of the access tokens; must match `expect_claims`                                                                                                     |
+| `access_token_ttl`  | `15m`             | Lifetime of an access token; also the longest delay of a sign-out                                                                                          |
+| `refresh_token_ttl` | `720h`            | A device that does not refresh for this long is signed out                                                                                                 |
+| `device_code_ttl`   | `10m`             | How long a login waits for approval                                                                                                                        |
 
 ### JWT authentication options
 
@@ -103,10 +104,12 @@ Keep that organization empty: the pairing token can read whatever it holds.
 
 ## Troubleshooting
 
-| Symptom                                               | Cause                                                                                                       |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `the gfctl plugin is not installed or not enabled`    | The plugin did not load; check the Grafana log for `nethinwei-gfctl-app`                                    |
-| `Grafana rejected the pairing token`                  | Wrong or deleted service account token                                                                      |
-| `not_configured`                                      | `private_key_file` or `data_dir` missing or unreadable; see the health check                                |
-| `Grafana rejected the access token, check [auth.jwt]` | `[auth.jwt]` disabled, wrong public key, or `header_name` / `expect_claims` do not match the plugin options |
-| Login works but users lost roles                      | `skip_org_role_sync` is not `true`                                                                          |
+| Symptom                                                       | Cause                                                                                                                                                                    |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `the gfctl plugin is not installed or not enabled`            | The plugin did not load; check the Grafana log for `nethinwei-gfctl-app`                                                                                                 |
+| `Grafana rejected the pairing token`                          | Wrong or deleted service account token                                                                                                                                   |
+| `not_configured`                                              | `private_key_file` or `data_dir` missing or unreadable; see the health check                                                                                             |
+| Approving says `Grafana did not accept a gfctl token for you` | The plugin could not call `/api/user` as the user: `[auth.jwt]` disabled or not matching the plugin options, or `grafana_url` unreachable; the Grafana log has the cause |
+| `the access token was rejected by Grafana; check [auth.jwt]`  | `[auth.jwt]` disabled, wrong public key, or `header_name` / `expect_claims` do not match the plugin options                                                              |
+| Health check: `… is readable by other users`                  | `chmod 600` the private key                                                                                                                                              |
+| Login works but users lost roles                              | `skip_org_role_sync` is not `true`                                                                                                                                       |

@@ -87,19 +87,7 @@ func toTable(refID string, f frame, maxRows int) table {
 		if fd.Config.DisplayNameFromDS != "" {
 			name = fd.Config.DisplayNameFromDS
 		}
-		if len(fd.Labels) > 0 {
-			keys := make([]string, 0, len(fd.Labels))
-			for k := range fd.Labels {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			parts := make([]string, len(keys))
-			for j, k := range keys {
-				parts[j] = fmt.Sprintf("%s=%q", k, fd.Labels[k])
-			}
-			name += "{" + strings.Join(parts, ",") + "}"
-		}
-		t.Columns = append(t.Columns, name)
+		t.Columns = append(t.Columns, name+labelSuffix(fd.Labels))
 		isTime[i] = fd.Type == "time"
 	}
 	if len(f.Data.Values) > 0 {
@@ -110,23 +98,77 @@ func toTable(refID string, f frame, maxRows int) table {
 		n, t.Truncated = maxRows, true
 	}
 	t.Rows = make([][]any, n)
-	for r := 0; r < n; r++ {
-		row := make([]any, len(f.Data.Values))
-		for c, col := range f.Data.Values {
-			if r >= len(col) {
-				continue
-			}
-			v := col[r]
-			if num, ok := v.(json.Number); ok && c < len(isTime) && isTime[c] {
-				if ms, err := num.Int64(); err == nil {
-					v = time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05.000Z")
-				}
-			}
-			row[c] = v
-		}
-		t.Rows[r] = row
+	for r := range t.Rows {
+		t.Rows[r] = rowAt(f.Data.Values, isTime, r)
 	}
 	return t
+}
+
+// labelSuffix renders series labels like Prometheus does: {a="1",b="2"}.
+func labelSuffix(labels map[string]string) string {
+	if len(labels) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = fmt.Sprintf("%s=%q", k, labels[k])
+	}
+	return "{" + strings.Join(parts, ",") + "}"
+}
+
+// rowAt picks row r out of column-stored values; time columns become RFC 3339 in UTC.
+func rowAt(columns [][]any, isTime []bool, r int) []any {
+	row := make([]any, len(columns))
+	for c, col := range columns {
+		if r >= len(col) {
+			continue
+		}
+		row[c] = col[r]
+		if c < len(isTime) && isTime[c] {
+			row[c] = formatTime(col[r])
+		}
+	}
+	return row
+}
+
+func formatTime(v any) any {
+	num, ok := v.(json.Number)
+	if !ok {
+		return v
+	}
+	ms, err := num.Int64()
+	if err != nil {
+		return v
+	}
+	return time.UnixMilli(ms).UTC().Format("2006-01-02T15:04:05.000Z")
+}
+
+// writeErrors prints the failed queries in refId order.
+func writeErrors(w io.Writer, res *queryResult) {
+	ids := make([]string, 0, len(res.Errors))
+	for id := range res.Errors {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		fmt.Fprintf(w, "# %s error: %s\n", id, res.Errors[id])
+	}
+}
+
+func writeRows(w io.Writer, columns []string, rows [][]any) {
+	fmt.Fprintln(w, strings.Join(escapeAll(columns), "\t"))
+	for _, row := range rows {
+		cells := make([]string, len(row))
+		for i, v := range row {
+			cells[i] = cell(v)
+		}
+		fmt.Fprintln(w, strings.Join(escapeAll(cells), "\t"))
+	}
 }
 
 func writeTSV(w io.Writer, res *queryResult) {
@@ -134,9 +176,7 @@ func writeTSV(w io.Writer, res *queryResult) {
 		fmt.Fprintln(w, "# no data")
 		return
 	}
-	for id, msg := range res.Errors {
-		fmt.Fprintf(w, "# %s error: %s\n", id, msg)
-	}
+	writeErrors(w, res)
 	for i, t := range res.Tables {
 		if i > 0 {
 			fmt.Fprintln(w)
@@ -150,14 +190,20 @@ func writeTSV(w io.Writer, res *queryResult) {
 			head += fmt.Sprintf(", showing the first %d; see --max-rows", len(t.Rows))
 		}
 		fmt.Fprintln(w, head+")")
-		fmt.Fprintln(w, strings.Join(escapeAll(t.Columns), "\t"))
-		for _, row := range t.Rows {
-			cells := make([]string, len(row))
-			for i, v := range row {
-				cells[i] = cell(v)
-			}
-			fmt.Fprintln(w, strings.Join(escapeAll(cells), "\t"))
-		}
+		writeRows(w, t.Columns, t.Rows)
+	}
+}
+
+// writeCSVSummary tells where --out put each table, with a sample of 5 rows.
+func writeCSVSummary(w io.Writer, res *queryResult, paths []string) {
+	writeErrors(w, res)
+	if len(res.Tables) == 0 {
+		fmt.Fprintln(w, "# no data, no file written")
+		return
+	}
+	for i, t := range res.Tables {
+		fmt.Fprintf(w, "# %s -> %s (%d rows, %d columns)\n", t.RefID, paths[i], t.TotalRows, len(t.Columns))
+		writeRows(w, t.Columns, t.Rows[:min(len(t.Rows), 5)])
 	}
 }
 
@@ -217,17 +263,17 @@ func writeCSV(path string, t table) error {
 		return err
 	}
 	w := csv.NewWriter(f)
-	w.Write(t.Columns)
+	records := make([][]string, 0, len(t.Rows)+1)
+	records = append(records, t.Columns)
 	for _, row := range t.Rows {
 		cells := make([]string, len(row))
 		for i, v := range row {
 			cells[i] = cell(v)
 		}
-		w.Write(cells)
+		records = append(records, cells)
 	}
-	w.Flush()
-	if err := w.Error(); err != nil {
-		f.Close()
+	if err := w.WriteAll(records); err != nil {
+		_ = f.Close()
 		return err
 	}
 	return f.Close()

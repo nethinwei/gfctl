@@ -9,17 +9,17 @@ import (
 	"net/http"
 	"strings"
 	"time"
-)
 
-const pluginBase = "/api/plugins/nethinwei-gfctl-app/resources"
+	"github.com/nethinwei/gfctl/internal/protocol"
+)
 
 var errSessionExpired = errors.New("the login expired or was revoked: run gfctl login again")
 
-// pluginError is an error answer of the plugin, in the OAuth style.
+// pluginError is an error answer of the plugin.
 type pluginError struct {
 	Status      int
-	Code        string `json:"error"`
-	Description string `json:"error_description"`
+	Code        string
+	Description string
 }
 
 func (e *pluginError) Error() string {
@@ -57,10 +57,11 @@ func (c *Client) send(req *http.Request) (int, []byte, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		return 0, nil, fmt.Errorf("%s %s was redirected to %s: wrong URL?", req.Method, req.URL.Path, resp.Header.Get("Location"))
+		return 0, nil, fmt.Errorf("%s %s was redirected to %s: wrong URL?",
+			req.Method, req.URL.Path, resp.Header.Get("Location"))
 	}
 	return resp.StatusCode, b, err
 }
@@ -71,7 +72,7 @@ func (c *Client) plugin(path string, in, out any) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequest(http.MethodPost, c.url(pluginBase+path), bytes.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, c.url(protocol.ResourceBase+path), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -82,8 +83,9 @@ func (c *Client) plugin(path string, in, out any) error {
 		return err
 	}
 	if status != http.StatusOK {
-		pe := &pluginError{Status: status}
-		json.Unmarshal(b, pe)
+		var body protocol.Error
+		_ = json.Unmarshal(b, &body) // a body that is not ours leaves Code empty
+		pe := &pluginError{Status: status, Code: body.Code, Description: body.Description}
 		switch {
 		case status == http.StatusUnauthorized:
 			pe.Description = "Grafana rejected the pairing token"
@@ -95,17 +97,9 @@ func (c *Client) plugin(path string, in, out any) error {
 	return json.Unmarshal(b, out)
 }
 
-type tokenResponse struct {
-	AccessToken  string `json:"access_token"`
-	ExpiresIn    int64  `json:"expires_in"`
-	RefreshToken string `json:"refresh_token"`
-	JWTHeader    string `json:"jwt_header"`
-	Login        string `json:"login"`
-}
-
-func (c *Client) apply(t *tokenResponse) {
+func (c *Client) apply(t *protocol.TokenResponse) {
 	c.sess.AccessToken, c.sess.RefreshToken = t.AccessToken, t.RefreshToken
-	c.sess.AccessExpires = c.now().Unix() + t.ExpiresIn
+	c.sess.AccessExpires = c.now().Unix() + int64(t.ExpiresIn)
 	if t.JWTHeader != "" {
 		c.sess.JWTHeader = t.JWTHeader
 	}
@@ -131,10 +125,10 @@ func (c *Client) refresh(stale string) error {
 	if c.sess.AccessToken != stale && c.fresh() {
 		return nil
 	}
-	var t tokenResponse
-	err = c.plugin("/token/refresh", map[string]string{"refresh_token": c.sess.RefreshToken}, &t)
+	var t protocol.TokenResponse
+	err = c.plugin(protocol.PathRefresh, protocol.RefreshRequest{RefreshToken: c.sess.RefreshToken}, &t)
 	var pe *pluginError
-	if errors.As(err, &pe) && pe.Code == "invalid_grant" {
+	if errors.As(err, &pe) && pe.Code == protocol.ErrInvalidGrant {
 		return errSessionExpired
 	}
 	if err != nil {
@@ -165,7 +159,8 @@ func (c *Client) Do(method, path string, body []byte) (int, []byte, error) {
 	}
 	status, resp, err = c.once(method, path, body)
 	if err == nil && status == http.StatusUnauthorized {
-		return 0, nil, fmt.Errorf("Grafana rejected the access token, check [auth.jwt] in grafana.ini: %s", strings.TrimSpace(string(resp)))
+		return 0, nil, fmt.Errorf("the access token was rejected by Grafana; check [auth.jwt] in grafana.ini: %s",
+			strings.TrimSpace(string(resp)))
 	}
 	return status, resp, err
 }

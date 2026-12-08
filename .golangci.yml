@@ -1,0 +1,50 @@
+version: "2"
+
+linters:
+  enable:
+    - funlen      # functions: at most 50 lines, 40 statements
+    - gocyclo     # cyclomatic complexity at most 15
+    - gocognit    # cognitive complexity at most 20
+    - nestif      # deeply nested ifs
+    - lll         # lines at most 120 characters
+    - misspell
+    - bodyclose
+    - errorlint
+    - gosec
+  settings:
+    errcheck:
+      exclude-functions:
+        # Terminal output: a failed write to stdout has nowhere to be reported.
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    gosec:
+      excludes:
+        - G304 # file paths come from the user or the configuration on purpose
+        - G703 # same, by taint analysis
+        - G704 # the Grafana URL comes from the user or the configuration on purpose
+        - G117 # the session file stores tokens on purpose (mode 600)
+    funlen:
+      lines: 50
+      statements: 40
+      ignore-comments: true
+    gocyclo:
+      min-complexity: 15
+    gocognit:
+      min-complexity: 20
+    lll:
+      line-length: 120
+      tab-width: 4
+  exclusions:
+    rules:
+      # Tests read best as one scenario per function.
+      - path: _test\.go
+        linters: [funlen, gocognit, gocyclo, gosec, errcheck]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes: [github.com/nethinwei/gfctl]

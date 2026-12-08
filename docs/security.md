@@ -26,8 +26,15 @@ The flow follows the OAuth 2.0 device authorization grant (RFC 8628):
   (15 minutes). It carries only `iss`, `aud`, `sub` (the user's login), `jti`, `iat`, `nbf` and `exp`:
   Grafana syncs `name` and `email` from tokens on every request, so a token never carries them.
 - **The refresh token** (256 random bits) renews the access token. It rotates on every use; the
-  previous one stays valid for one minute so that a lost response can be retried. The plugin stores
-  only SHA-256 hashes, in `data_dir/grants.json` (mode 600).
+  previous one stays valid for one minute so that a lost response can be retried. A previous token
+  used after that minute means someone else has a copy: the plugin signs the device out. The plugin
+  stores only SHA-256 hashes, in `data_dir/grants.json` (mode 600).
+- **The grant is bound to the person, not to the login.** Grafana finds the user of a JWT by login,
+  and a login can come to mean someone else (a user deleted and created again with the same login).
+  So the plugin records the user's Grafana UID at approval and checks it on every refresh, by asking
+  Grafana's `/api/user` with a one-minute token for the login. When the UID differs or the user is
+  gone, the device is signed out. Until then, an access token already issued (15 minutes at most)
+  acts as whoever holds the login.
 - **The pairing token** is the token of a Viewer service account in an empty organization. It lets a
   device that is not logged in reach the plugin, because Grafana plugins cannot serve anonymous
   requests. On its own it cannot get a login.
@@ -42,11 +49,22 @@ The flow follows the OAuth 2.0 device authorization grant (RFC 8628):
 - **Keep the pairing organization empty.** The pairing token can read whatever that organization holds.
 - **Grafana records a JWT login** for users who use gfctl. It shows in their authentication labels,
   because Grafana's JWT client always syncs the user it authenticates.
-- **Deleted or disabled users** are rejected at once: Grafana looks the user up on every request and
-  `auto_sign_up` is off.
+- **Deleted users** are rejected at once: Grafana looks the user up on every request and
+  `auto_sign_up` is off. Their devices are signed out at the next refresh.
+- **Grafana cannot disable a user who used gfctl.** Once a user signs in through `[auth.jwt]`, Grafana
+  treats the account as external and refuses to disable it ("Could not disable external user"),
+  as it does for OAuth and LDAP users. To cut such a user off, delete the user, remove them from
+  their organizations, or have them sign their devices out. Users who sign in with OAuth or LDAP
+  were external already, so nothing changes for them.
+- **Whoever has the pairing token can block new logins** by starting logins until the plugin's limit
+  of 10,000 pending ones is reached, for `device_code_ttl` at a time. The plugin logs a warning when
+  that happens. Change the pairing token to stop it; devices then need `gfctl login` again, because
+  refreshes use the pairing token too.
 - **One Grafana instance.** Pending logins live in the plugin's memory and grants in a local file;
   several Grafana instances behind a load balancer are not supported. A restart cancels pending logins.
-- The plugin logs every approval, denial and sign-out with the user's login.
+- The plugin logs every approval, denial and sign-out with the user's login, and warns when it signs
+  a device out by itself (a reused refresh token, a user that changed).
+- The health check fails when the private key is readable by other users.
 
 ## What a user should know
 

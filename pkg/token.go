@@ -15,7 +15,9 @@ import (
 // signAccessToken makes the JWT that Grafana's [auth.jwt] accepts as the user. It carries only sub
 // (the Grafana login): Grafana syncs name and email from the token on every request, so a stale
 // value in a token would overwrite the user's profile.
-func signAccessToken(key *rsa.PrivateKey, cfg *Config, login, grantID string, now time.Time) (string, error) {
+func signAccessToken(
+	key *rsa.PrivateKey, cfg *Config, login, jti string, ttl time.Duration, now time.Time,
+) (string, error) {
 	enc := func(v any) (string, error) {
 		b, err := json.Marshal(v)
 		return base64.RawURLEncoding.EncodeToString(b), err
@@ -28,10 +30,10 @@ func signAccessToken(key *rsa.PrivateKey, cfg *Config, login, grantID string, no
 		"iss": cfg.Issuer,
 		"aud": cfg.Audience,
 		"sub": login,
-		"jti": grantID,
+		"jti": jti,
 		"iat": now.Unix(),
 		"nbf": now.Add(-time.Minute).Unix(),
-		"exp": now.Add(cfg.AccessTTL).Unix(),
+		"exp": now.Add(ttl).Unix(),
 	})
 	if err != nil {
 		return "", err

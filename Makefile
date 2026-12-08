@@ -2,10 +2,20 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 PLUGIN_TARGETS := linux/amd64 linux/arm64 linux/arm darwin/amd64 darwin/arm64 windows/amd64
 CLI_TARGETS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
+GO_PKGS := ./cmd/... ./pkg/... ./internal/...
 
-.PHONY: all plugin frontend backend cli cli-dist test lint clean dev-keys
+# Tools run at pinned versions, the same locally and in CI.
+GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
+PLUGIN_VALIDATOR := docker run --rm --platform linux/amd64 -v $(CURDIR)/build:/archive:ro \
+	-v $(CURDIR)/.plugin-validator.yaml:/config.yaml:ro grafana/plugin-validator-cli -config /config.yaml
+
+.PHONY: all ci plugin frontend backend cli cli-dist test lint vuln package validate hooks dev-keys clean
 
 all: plugin cli
+
+# Everything CI checks. The pre-push hook (make hooks) runs it before every push.
+ci: test lint vuln plugin cli-dist validate
 
 # Grafana plugin: frontend into dist/, then the backend binaries next to it.
 plugin: frontend backend
@@ -30,12 +40,30 @@ cli-dist:
 	done
 
 test:
-	go vet ./cmd/... ./pkg/...
-	go test ./cmd/... ./pkg/...
+	go vet $(GO_PKGS)
+	go test -race $(GO_PKGS)
 	npm run typecheck
 
+# Style and size rules: .golangci.yml, eslint.config.mjs and scripts/check-size.sh.
 lint:
+	$(GOLANGCI_LINT) run $(GO_PKGS)
 	npm run lint
+	scripts/check-size.sh
+
+vuln:
+	$(GOVULNCHECK) $(GO_PKGS)
+
+# The plugin archive, as Grafana's catalog expects it.
+package: plugin
+	rm -rf build && mkdir -p build
+	cp -R dist build/nethinwei-gfctl-app
+	cd build && zip -qr nethinwei-gfctl-app.zip nethinwei-gfctl-app
+
+validate: package
+	$(PLUGIN_VALIDATOR) /archive/nethinwei-gfctl-app.zip
+
+hooks:
+	git config core.hooksPath scripts/git-hooks
 
 # Throwaway signing key for docker-compose.yaml; readable by the container's Grafana user.
 dev-keys:
@@ -45,4 +73,4 @@ dev-keys:
 	chmod 644 .dev/keys/jwt.key .dev/keys/jwt.pub
 
 clean:
-	rm -rf dist bin
+	rm -rf dist bin build

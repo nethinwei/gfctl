@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,9 +12,18 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/nethinwei/gfctl/internal/protocol"
 )
 
-const framesBody = `{"results":{"A":{"status":200,"frames":[{"schema":{"name":"s","fields":[{"name":"time","type":"time"},{"name":"order_id","type":"number"},{"name":"v","type":"number","labels":{"b":"2","a":"1"}}]},"data":{"values":[[1700000000000,1700000060000],[1234567890123456789,2],[1.5,null]]}}]},"B":{"status":400,"error":"bad query"}}}`
+const framesBody = `{"results": {
+  "A": {"status": 200, "frames": [{
+    "schema": {"name": "s", "fields": [
+      {"name": "time", "type": "time"},
+      {"name": "order_id", "type": "number"},
+      {"name": "v", "type": "number", "labels": {"b": "2", "a": "1"}}]},
+    "data": {"values": [[1700000000000, 1700000060000], [1234567890123456789, 2], [1.5, null]]}}]},
+  "B": {"status": 400, "error": "bad query"}}}`
 
 // fakeGrafana plays Grafana with the gfctl plugin: the plugin issues tokens to the pairing
 // account, and the API accepts only the latest access token.
@@ -37,14 +47,14 @@ func newFake(t *testing.T) *fakeGrafana {
 func (f *fakeGrafana) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if strings.HasPrefix(r.URL.Path, pluginBase) {
+	if strings.HasPrefix(r.URL.Path, protocol.ResourceBase) {
 		if r.Header.Get("Authorization") != "Bearer pair" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		var in map[string]string
 		json.NewDecoder(r.Body).Decode(&in)
-		switch strings.TrimPrefix(r.URL.Path, pluginBase) {
+		switch strings.TrimPrefix(r.URL.Path, protocol.ResourceBase) {
 		case "/token/refresh":
 			if f.revoked || in["refresh_token"] != f.refresh {
 				w.WriteHeader(http.StatusBadRequest)
@@ -54,7 +64,8 @@ func (f *fakeGrafana) serve(w http.ResponseWriter, r *http.Request) {
 			f.n++
 			f.refreshes++
 			f.access, f.refresh = fmt.Sprintf("acc-%d", f.n), fmt.Sprintf("ref-%d", f.n)
-			json.NewEncoder(w).Encode(map[string]any{"access_token": f.access, "expires_in": 900, "refresh_token": f.refresh, "jwt_header": "X-JWT-Assertion", "login": "alice"})
+			_ = json.NewEncoder(w).Encode(protocol.TokenResponse{AccessToken: f.access, ExpiresIn: 900,
+				RefreshToken: f.refresh, JWTHeader: "X-JWT-Assertion", Login: "alice"})
 		case "/token/revoke":
 			f.revoked = true
 			fmt.Fprint(w, `{}`)
@@ -77,7 +88,8 @@ func (f *fakeGrafana) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fakeGrafana) session(access string, expires time.Time) *Session {
-	return &Session{URL: f.URL, PairingToken: "pair", JWTHeader: "X-JWT-Assertion", AccessToken: access, AccessExpires: expires.Unix(), RefreshToken: f.refresh}
+	return &Session{URL: f.URL, PairingToken: "pair", JWTHeader: "X-JWT-Assertion",
+		AccessToken: access, AccessExpires: expires.Unix(), RefreshToken: f.refresh}
 }
 
 func saved(t *testing.T, path string, s *Session) string {
@@ -129,7 +141,7 @@ func TestRevoked(t *testing.T) {
 	path := saved(t, filepath.Join(t.TempDir(), "s.json"), f.session("acc-0", time.Now().Add(time.Hour)))
 	f.revoked = true
 	c, _ := clientAt(path)
-	if _, _, err := c.Do("GET", "/api/user", nil); err != errSessionExpired {
+	if _, _, err := c.Do("GET", "/api/user", nil); !errors.Is(err, errSessionExpired) {
 		t.Fatalf("want errSessionExpired, got %v", err)
 	}
 }
@@ -144,7 +156,8 @@ func clientAt(path string) (*Client, error) {
 
 func TestBuildDSQuery(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
-	b, err := buildDSQuery("U1", []byte(`[{"expr":"up"},{"refId":"X","expr":"up","intervalMs":5}]`), "now-6h", "now", now)
+	queries := `[{"expr":"up"},{"refId":"X","expr":"up","intervalMs":5}]`
+	b, err := buildDSQuery("U1", []byte(queries), "now-6h", "now", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,13 +211,61 @@ func TestDecodeAndOutputs(t *testing.T) {
 		t.Fatalf("file names: %v", paths)
 	}
 	b, _ := os.ReadFile(paths[0])
-	want := "time,order_id,\"v{a=\"\"1\"\",b=\"\"2\"\"}\"\n2023-11-14T22:13:20.000Z,1234567890123456789,1.5\n2023-11-14T22:14:20.000Z,2,\n"
+	want := "time,order_id,\"v{a=\"\"1\"\",b=\"\"2\"\"}\"\n" +
+		"2023-11-14T22:13:20.000Z,1234567890123456789,1.5\n" +
+		"2023-11-14T22:14:20.000Z,2,\n"
 	if string(b) != want {
 		t.Fatalf("CSV:\n%s", b)
 	}
 	var sb strings.Builder
-	printCSVSummary(&sb, full, paths)
+	writeCSVSummary(&sb, full, paths)
 	if !strings.Contains(sb.String(), "(2 rows, 3 columns)") || !strings.Contains(sb.String(), "B error: bad query") {
 		t.Fatalf("summary:\n%s", sb.String())
+	}
+}
+
+func TestCheckURL(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		"https://grafana.example.com/": true,
+		"http://localhost:3000":        true,
+		"http://127.0.0.1:3000":        true,
+		"http://[::1]:3000":            true,
+		"http://grafana.example.com":   false,
+		"grafana.example.com":          false,
+		"ftp://grafana.example.com":    false,
+	} {
+		if _, err := checkURL(raw, false); (err == nil) != ok {
+			t.Errorf("%s: err=%v", raw, err)
+		}
+	}
+	if u, err := checkURL("http://grafana.example.com/", true); err != nil || u != "http://grafana.example.com" {
+		t.Fatalf("--insecure: %q %v", u, err)
+	}
+}
+
+func TestReadOnly(t *testing.T) {
+	for _, c := range []struct {
+		method, path string
+		want         bool
+	}{
+		{"GET", "/api/search", true},
+		{"POST", "/api/ds/query", true},
+		{"POST", "/api/ds/query?ds_type=x", true},
+		{"POST", "/api/ds/query/x", false},
+		{"POST", "/api/folders", false},
+		{"DELETE", "/api/dashboards/uid/x", false},
+	} {
+		if readOnly(c.method, c.path) != c.want {
+			t.Errorf("%s %s", c.method, c.path)
+		}
+	}
+}
+
+func TestErrorsInRefIDOrder(t *testing.T) {
+	res := &queryResult{Errors: map[string]string{"C": "c", "A": "a", "B": "b"}}
+	var sb strings.Builder
+	writeTSV(&sb, res)
+	if sb.String() != "# A error: a\n# B error: b\n# C error: c\n" {
+		t.Fatalf("%q", sb.String())
 	}
 }

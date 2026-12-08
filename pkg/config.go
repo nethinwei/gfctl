@@ -6,7 +6,9 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -15,6 +17,7 @@ import (
 type Config struct {
 	PrivateKeyFile string        // private_key_file: RSA key that signs access tokens
 	DataDir        string        // data_dir: where grants are stored
+	GrafanaURL     string        // grafana_url: how the plugin reaches Grafana; empty: root_url
 	JWTHeader      string        // jwt_header: must equal header_name in [auth.jwt]
 	Issuer         string        // issuer: must match expect_claims in [auth.jwt]
 	Audience       string        // audience: must match expect_claims in [auth.jwt]
@@ -27,6 +30,7 @@ func configFromEnv() (*Config, error) {
 	c := &Config{
 		PrivateKeyFile: os.Getenv("GF_PLUGIN_PRIVATE_KEY_FILE"),
 		DataDir:        os.Getenv("GF_PLUGIN_DATA_DIR"),
+		GrafanaURL:     strings.TrimRight(os.Getenv("GF_PLUGIN_GRAFANA_URL"), "/"),
 		JWTHeader:      envOr("GF_PLUGIN_JWT_HEADER", "X-JWT-Assertion"),
 		Issuer:         envOr("GF_PLUGIN_ISSUER", "gfctl"),
 		Audience:       envOr("GF_PLUGIN_AUDIENCE", "gfctl"),
@@ -43,6 +47,11 @@ func configFromEnv() (*Config, error) {
 	}
 	if c.PrivateKeyFile == "" || c.DataDir == "" {
 		return nil, errors.New("set private_key_file and data_dir in [plugin.nethinwei-gfctl-app] of grafana.ini")
+	}
+	if c.GrafanaURL != "" {
+		if u, err := url.Parse(c.GrafanaURL); err != nil || u.Scheme == "" || u.Host == "" {
+			return nil, fmt.Errorf("grafana_url is not a full URL: %q", c.GrafanaURL)
+		}
 	}
 	return c, nil
 }
@@ -66,6 +75,7 @@ func durationEnv(key string, def time.Duration) (time.Duration, error) {
 	return d, nil
 }
 
+// loadPrivateKey reads an RSA key of at least 2048 bits, in PKCS #1 or PKCS #8 PEM.
 func loadPrivateKey(path string) (*rsa.PrivateKey, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -75,19 +85,32 @@ func loadPrivateKey(path string) (*rsa.PrivateKey, error) {
 	if blk == nil {
 		return nil, fmt.Errorf("%s: no PEM block", path)
 	}
+	var key *rsa.PrivateKey
 	if k, err := x509.ParsePKCS1PrivateKey(blk.Bytes); err == nil {
-		return k, nil
+		key = k
+	} else {
+		k, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		rk, ok := k.(*rsa.PrivateKey)
+		if !ok {
+			return nil, fmt.Errorf("%s: not an RSA key", path)
+		}
+		key = rk
 	}
-	k, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	rk, ok := k.(*rsa.PrivateKey)
-	if !ok {
-		return nil, fmt.Errorf("%s: not an RSA key", path)
-	}
-	if rk.N.BitLen() < 2048 {
+	if key.N.BitLen() < 2048 {
 		return nil, fmt.Errorf("%s: RSA key must be at least 2048 bits", path)
 	}
-	return rk, nil
+	return key, nil
+}
+
+// keyFileWarning reports a private key that other users can read.
+func keyFileWarning(path string) string {
+	st, err := os.Stat(path)
+	if err != nil || st.Mode().Perm()&0o077 == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s is readable by other users (mode %v); anyone who reads it can sign in as any user",
+		path, st.Mode().Perm())
 }
