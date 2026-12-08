@@ -283,3 +283,17 @@ func TestSkillInstall(t *testing.T) {
 		t.Fatal("an unknown subcommand must fail")
 	}
 }
+
+func TestDisplayNameIsNotRepeated(t *testing.T) {
+	body := `{"results":{"A":{"frames":[{"schema":{"fields":[
+	  {"name":"Time","type":"time"},
+	  {"name":"Value","type":"number","labels":{"job":"api"},"config":{"displayNameFromDS":"{job=\"api\"}"}}]},
+	  "data":{"values":[[1700000000000],[1]]}}]}}}`
+	res, err := decodeDS([]byte(body), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.Tables[0].Columns[1]; got != `{job="api"}` {
+		t.Fatalf("column: %q", got)
+	}
+}

@@ -18,3 +18,7 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 - A refresh token reused after rotation signs the device out.
 - The health check fails on a private key that other users can read; keys under 2048 bits are refused.
 - The CLI refuses plain `http://` except to localhost, unless `--insecure`.
+
+### Bug fixes
+
+- Column names no longer repeat the series labels when the data source already puts them in the display name (Prometheus).

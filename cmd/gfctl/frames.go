@@ -83,11 +83,13 @@ func toTable(refID string, f frame, maxRows int) table {
 	t := table{RefID: refID, Name: f.Schema.Name}
 	isTime := make([]bool, len(f.Schema.Fields))
 	for i, fd := range f.Schema.Fields {
-		name := fd.Name
-		if fd.Config.DisplayNameFromDS != "" {
-			name = fd.Config.DisplayNameFromDS
+		// The data source's display name already says which series it is (Prometheus puts the
+		// labels in it); without one, the labels tell series of the same name apart.
+		name := fd.Config.DisplayNameFromDS
+		if name == "" {
+			name = fd.Name + labelSuffix(fd.Labels)
 		}
-		t.Columns = append(t.Columns, name+labelSuffix(fd.Labels))
+		t.Columns = append(t.Columns, name)
 		isTime[i] = fd.Type == "time"
 	}
 	if len(f.Data.Values) > 0 {
